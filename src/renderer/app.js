@@ -1,0 +1,1491 @@
+// FREEHOLD — application controller (menus, lobby, in-game HUD).
+import { BoardView, colorHex } from '../render/scene.js';
+import { generateMap, GEO } from '../game/board.js';
+import {
+  RESOURCES, RESOURCE_INFO, COSTS, DEV_INFO, PLAYER_COLORS, handTotal,
+} from '../game/constants.js';
+import {
+  validSettlementSpots, validRoadSpots, validCitySpots, validRaiderHexes, stealTargets,
+  tradeRatios, playableDev, piecesLeft, publicVP, totalVP, describeSub,
+} from '../game/rules.js';
+import { Directory, HostSession, ClientSession } from '../net/session.js';
+import { avatarSVG, AVATARS, AVATAR_COUNT } from '../ui/avatars.js';
+import { audio } from '../audio/audio.js';
+
+const VERSION = '1.0.0';
+const $ = (sel, root = document) => root.querySelector(sel);
+const ui = $('#ui');
+const modalRoot = $('#modal-root');
+
+// --------------------------------------------------------------------------
+// helpers
+// --------------------------------------------------------------------------
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function loadProfile() {
+  try {
+    const p = JSON.parse(localStorage.getItem('freehold.profile') || 'null');
+    if (p && p.name) return p;
+  } catch {}
+  const names = ['Wanderer', 'Pioneer', 'Settler', 'Voyager', 'Drifter', 'Homesteader'];
+  return {
+    name: names[Math.floor(Math.random() * names.length)] + ' ' + Math.floor(10 + Math.random() * 90),
+    avatar: Math.floor(Math.random() * AVATAR_COUNT),
+    color: PLAYER_COLORS[Math.floor(Math.random() * 4)].id,
+  };
+}
+
+function saveProfile(p) {
+  try { localStorage.setItem('freehold.profile', JSON.stringify(p)); } catch {}
+}
+
+function avatarHTML(avatar, color, size = 48, extraClass = '') {
+  return `<div class="av ${extraClass}" style="width:${size}px;height:${size}px">${avatarSVG(avatar, colorHex(color))}</div>`;
+}
+
+function toast(text, { big = false, err = false, life = 2.6 } = {}) {
+  const el = document.createElement('div');
+  el.className = `toast${big ? ' big' : ''}${err ? ' err' : ''}`;
+  el.style.setProperty('--life', `${life}s`);
+  el.innerHTML = text;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), (life + 0.5) * 1000);
+}
+
+function openModal(html, { onMount, dismissable = true, cls = 'parchment', wide = false, key = null } = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-backdrop';
+  wrap.innerHTML = `<div class="modal ${cls} ${wide ? 'wide' : ''}">${html}</div>`;
+  if (key) wrap.dataset.key = key;
+  const close = () => {
+    wrap.remove();
+    if (app.modalClosers) app.modalClosers.delete(close);
+  };
+  if (dismissable) {
+    wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) close(); });
+  }
+  modalRoot.appendChild(wrap);
+  (app.modalClosers ||= new Set()).add(close);
+  wrap.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { audio.play('click'); close(); }));
+  onMount && onMount(wrap.querySelector('.modal'), close);
+  return close;
+}
+
+function closeKeyedModal(key) {
+  modalRoot.querySelectorAll(`[data-key="${key}"]`).forEach((m) => m.remove());
+}
+
+function closeAllModals() {
+  modalRoot.innerHTML = '';
+}
+
+function confirmModal(title, text, okLabel = 'OK', danger = false) {
+  return new Promise((resolve) => {
+    openModal(`<h2>${title}</h2><p>${text}</p><div class="actions"><button class="btn secondary" data-no>Cancel</button><button class="btn ${danger ? 'danger' : ''}" data-yes>${okLabel}</button></div>`, {
+      onMount: (m, close) => {
+        m.querySelector('[data-no]').onclick = () => { close(); resolve(false); };
+        m.querySelector('[data-yes]').onclick = () => { close(); resolve(true); };
+      },
+    });
+  });
+}
+
+const resIcon = (r) => `<span class="emoji">${RESOURCE_INFO[r].icon}</span>`;
+const costHTML = (cost) => Object.entries(cost).map(([r, n]) => RESOURCE_INFO[r].icon.repeat(n)).join('');
+
+function handToHTML(h) {
+  const parts = RESOURCES.filter((r) => h[r] > 0).map((r) => `${h[r]}×${RESOURCE_INFO[r].icon}`);
+  return parts.join(' ') || '—';
+}
+
+// --------------------------------------------------------------------------
+// app state
+// --------------------------------------------------------------------------
+const app = {
+  profile: loadProfile(),
+  directory: null,
+  session: null,
+  screen: 'title',
+  view: null,
+  buildMode: null,
+  sideTab: 'log',
+  unread: 0,
+  lastSeq: -1,
+  lastLogLen: 0,
+  myTurnNotified: -1,
+};
+window.__freehold = app; // for debugging
+
+const canvas = $('#board');
+const board = new BoardView(canvas);
+board.setBoard(generateMap());
+board.setAutoRotate(true);
+app.board = board;
+app.audio = audio;
+
+// Start music on first interaction (and immediately in Electron)
+const kickAudio = () => {
+  audio.ensure();
+  audio.startMusic();
+  window.removeEventListener('pointerdown', kickAudio);
+  window.removeEventListener('keydown', kickAudio);
+};
+window.addEventListener('pointerdown', kickAudio);
+window.addEventListener('keydown', kickAudio);
+setTimeout(() => { try { audio.ensure(); if (audio.ctx?.state === 'running') audio.startMusic(); } catch {} }, 300);
+
+// global UI sounds
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button, .abtn, .lobby-item, .opt, .sw, .rp.click, .steal-opt, .dcard, .tab, .t');
+  if (b && !b.disabled && !b.dataset.nosound) audio.play('click');
+});
+
+function playerName(view, p) {
+  const pl = view.players[p];
+  return `<span class="pname" style="color:${colorHex(pl.color)}">${esc(pl.name)}</span>`;
+}
+
+function formatLog(view, msg) {
+  return esc(msg).replace(/\{p(\d)\}/g, (_, i) => playerName(view, Number(i)));
+}
+
+// --------------------------------------------------------------------------
+// Title screen
+// --------------------------------------------------------------------------
+function showTitle() {
+  app.screen = 'title';
+  closeAllModals();
+  board.clearPieces();
+  board.setMode(null);
+  board.setBoard(generateMap());
+  board.setAutoRotate(true);
+  ui.innerHTML = `
+    <div class="title-screen">
+      <div class="logo">
+        <h1>FREEHOLD</h1>
+        <div class="tag">Settle the island · Trade with rivals · Build your legacy</div>
+      </div>
+      <div class="menu">
+        <button class="btn big" data-act="online">🌐 Play Online</button>
+        <button class="btn big secondary" data-act="practice">🤖 Practice vs Bots</button>
+        <button class="btn secondary" data-act="rules">📖 How to Play</button>
+        <button class="btn secondary" data-act="settings">⚙️ Settings</button>
+        <button class="btn secondary" data-act="quit">🚪 Quit</button>
+      </div>
+    </div>
+    <div class="profile-chip panel" data-act="profile">
+      ${avatarHTML(app.profile.avatar, app.profile.color, 46)}
+      <div><div style="font-weight:700">${esc(app.profile.name)}</div><div class="muted" style="font-size:12px">${esc(AVATARS[app.profile.avatar].name)} · edit profile</div></div>
+    </div>
+    <div class="version">FREEHOLD v${VERSION} · peer-to-peer · no servers required</div>`;
+  ui.querySelector('[data-act="online"]').onclick = showOnline;
+  ui.querySelector('[data-act="practice"]').onclick = showPracticeSetup;
+  ui.querySelector('[data-act="rules"]').onclick = showRules;
+  ui.querySelector('[data-act="settings"]').onclick = showSettings;
+  ui.querySelector('[data-act="quit"]').onclick = () => window.close();
+  ui.querySelector('[data-act="profile"]').onclick = () => showProfileEditor();
+}
+
+// --------------------------------------------------------------------------
+// Profile editor
+// --------------------------------------------------------------------------
+function showProfileEditor({ takenAvatars = [], takenColors = [], onSave } = {}) {
+  let p = { ...app.profile };
+  openModal(`
+    <h2>Your Settler</h2>
+    <label class="field">Name</label>
+    <input class="input" maxlength="18" data-name value="${esc(p.name)}" />
+    <label class="field">Portrait — <span data-avname></span></label>
+    <div class="avatar-grid" data-avs></div>
+    <label class="field">Colour</label>
+    <div class="color-row" data-cols></div>
+    <div class="actions"><button class="btn secondary" data-close>Cancel</button><button class="btn" data-save>Save</button></div>`, {
+    onMount: (m, close) => {
+      const draw = () => {
+        m.querySelector('[data-avname]').textContent = AVATARS[p.avatar].name;
+        m.querySelector('[data-avs]').innerHTML = AVATARS.map((a, i) =>
+          `<div class="opt ${i === p.avatar ? 'sel' : ''} ${takenAvatars.includes(i) && i !== app.profile.avatar ? 'taken' : ''}" data-i="${i}" title="${esc(a.name)}">${avatarSVG(i, colorHex(p.color))}</div>`).join('');
+        m.querySelector('[data-cols]').innerHTML = PLAYER_COLORS.map((c) =>
+          `<div class="sw ${c.id === p.color ? 'sel' : ''} ${takenColors.includes(c.id) && c.id !== app.profile.color ? 'taken' : ''}" data-c="${c.id}" title="${c.name}" style="background:${c.hex}"></div>`).join('');
+        m.querySelectorAll('.opt').forEach((o) => (o.onclick = () => { p.avatar = Number(o.dataset.i); draw(); }));
+        m.querySelectorAll('.sw').forEach((o) => (o.onclick = () => { p.color = o.dataset.c; draw(); }));
+      };
+      draw();
+      m.querySelector('[data-save]').onclick = () => {
+        const name = m.querySelector('[data-name]').value.trim().slice(0, 18);
+        if (!name) return toast('Please enter a name', { err: true });
+        p.name = name;
+        app.profile = p;
+        saveProfile(p);
+        close();
+        if (onSave) onSave(p);
+        else if (app.screen === 'title') showTitle();
+      };
+    },
+  });
+}
+
+// --------------------------------------------------------------------------
+// Settings
+// --------------------------------------------------------------------------
+function showSettings() {
+  const s = audio.settings;
+  const quality = localStorage.getItem('freehold.quality') || 'high';
+  openModal(`
+    <h2>Settings</h2>
+    <h3 style="margin-top:14px">Audio</h3>
+    ${['master', 'music', 'sfx'].map((k) => `
+      <div class="slider-row">
+        <div>${{ master: '🔊 Master volume', music: '🎵 Music', sfx: '🔔 Sound effects' }[k]}</div>
+        <input type="range" min="0" max="100" value="${Math.round(s[k] * 100)}" data-vol="${k}">
+        <div data-val="${k}">${Math.round(s[k] * 100)}</div>
+        ${k === 'master' ? '<div></div>' : `<button class="toggle ${s[k + 'On'] ? 'on' : ''}" data-tog="${k}On" title="On/Off"></button>`}
+      </div>`).join('')}
+    <h3 style="margin-top:14px">Graphics</h3>
+    <div class="row" style="margin-top:8px">
+      <label><input type="radio" name="q" value="high" ${quality === 'high' ? 'checked' : ''}> High (soft shadows)</label>
+      <label><input type="radio" name="q" value="low" ${quality === 'low' ? 'checked' : ''}> Performance</label>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="btn secondary small" data-fs>⛶ Toggle fullscreen (F11)</button></div>
+    <div class="actions"><button class="btn" data-close>Done</button></div>`, {
+    onMount: (m) => {
+      m.querySelectorAll('[data-vol]').forEach((inp) => {
+        inp.oninput = () => {
+          const k = inp.dataset.vol;
+          audio.set(k, inp.value / 100);
+          m.querySelector(`[data-val="${k}"]`).textContent = inp.value;
+        };
+        inp.onchange = () => audio.play('click');
+      });
+      m.querySelectorAll('[data-tog]').forEach((b) => {
+        b.onclick = () => {
+          const k = b.dataset.tog;
+          audio.set(k, !audio.settings[k]);
+          b.classList.toggle('on', audio.settings[k]);
+        };
+      });
+      m.querySelectorAll('input[name=q]').forEach((r) => (r.onchange = () => {
+        localStorage.setItem('freehold.quality', r.value);
+        applyQuality();
+      }));
+      m.querySelector('[data-fs]').onclick = toggleFullscreen;
+    },
+  });
+}
+
+function applyQuality() {
+  let q = 'high';
+  try { q = localStorage.getItem('freehold.quality') || 'high'; } catch {}
+  const high = q === 'high';
+  board.sun.shadow.radius = high ? 4 : 1;
+  board.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 2) : 1);
+  board.sun.shadow.mapSize.set(high ? 2048 : 1024, high ? 2048 : 1024);
+  if (board.sun.shadow.map) { board.sun.shadow.map.dispose(); board.sun.shadow.map = null; }
+  board.scene.traverse((o) => {
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    mats.forEach((m) => (m.needsUpdate = true));
+  });
+  board.resize();
+}
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+}
+
+// --------------------------------------------------------------------------
+// Rules
+// --------------------------------------------------------------------------
+function showRules() {
+  openModal(`
+    <h2>How to Play FREEHOLD</h2>
+    <div class="rules">
+      <p>Be the first settler to reach <b>10 victory points</b> on your own turn.</p>
+      <h3>The island</h3>
+      <p>19 tiles: Timberland ${resIcon('timber')}, Clay Pits ${resIcon('clay')}, Meadows ${resIcon('wool')}, Fields ${resIcon('grain')}, Peaks ${resIcon('ore')} and the barren Dunes. Each producing tile carries a number from 2 to 12. Red 6s and 8s are rolled most often, and they never sit next to each other.</p>
+      <h3>Setup</h3>
+      <ul><li>Each player places a settlement and a road. Then the order snakes back, so the last player places twice in a row.</li>
+      <li>Your second settlement gives you one resource from each tile it touches.</li></ul>
+      <h3>Your turn</h3>
+      <ul><li><b>Roll</b>: every tile with that number produces. A settlement collects 1 resource and a city collects 2.</li>
+      <li><b>Trade</b> with other players, or with the bank at 4:1. A 3:1 harbor improves the bank rate for every resource; a 2:1 harbor does so for one resource.</li>
+      <li><b>Build</b> as much as you can afford, then end your turn.</li></ul>
+      <h3>Building costs</h3>
+      <div class="costs">
+        <span class="e">${costHTML(COSTS.road)}</span><span><b>Road</b>: must connect to your road or building</span>
+        <span class="e">${costHTML(COSTS.settlement)}</span><span><b>Settlement</b> (1 VP): must connect to your road and be at least 2 edges from any building</span>
+        <span class="e">${costHTML(COSTS.city)}</span><span><b>City</b> (2 VP): upgrades one of your settlements</span>
+        <span class="e">${costHTML(COSTS.dev)}</span><span><b>Progress card</b>: a random card from the deck</span>
+      </div>
+      <h3>Rolling a 7: the Raider</h3>
+      <ul><li>Anyone holding more than 7 cards discards half of them, rounded down.</li>
+      <li>The roller moves the Raider to a new tile. That tile produces nothing until the Raider leaves.</li>
+      <li>The roller then steals 1 random card from a player with a building on that tile.</li></ul>
+      <h3>Progress cards (25)</h3>
+      <ul>${Object.entries(DEV_INFO).map(([k, d]) => `<li><span class="emoji">${d.icon}</span> <b>${d.name}</b> ×${{ knight: 14, vp: 5, roadBuilding: 2, yearOfPlenty: 2, monopoly: 2 }[k]}: ${d.text}</li>`).join('')}</ul>
+      <p>You may play one progress card per turn, even before rolling, but never on the turn you bought it. Monuments are never played; they count automatically.</p>
+      <h3>Special awards (2 VP each)</h3>
+      <ul><li><b>Grand Road</b>: the first player with a continuous road of 5 or more segments. Another player takes it only by building a longer one. An opponent's settlement placed on your road breaks it.</li>
+      <li><b>Mightiest Guard</b>: the first player to play 3 Wardens. Another player takes it only by playing more.</li></ul>
+      <h3>Controls</h3>
+      <ul><li>Left-drag rotates, right-drag pans, and the mouse wheel zooms.</li>
+      <li>Shortcuts: <b>R</b> roll · <b>1–4</b> build road, settlement, city, card · <b>T</b> trade · <b>E</b> end turn · <b>Esc</b> cancel.</li></ul>
+    </div>
+    <div class="actions"><button class="btn" data-close>Got it</button></div>`, { wide: true });
+}
+
+// --------------------------------------------------------------------------
+// Practice setup (local host, no network)
+// --------------------------------------------------------------------------
+function showPracticeSetup() {
+  openModal(`
+    <h2>Practice vs Bots</h2>
+    <p class="muted" style="color:#6b5a44">Play offline against computer settlers.</p>
+    <label class="field">Opponents</label>
+    <div class="row" data-n>${[1, 2, 3].map((n) => `<button class="btn ${n === 3 ? '' : 'secondary'} small" data-v="${n}">${n} bot${n > 1 ? 's' : ''}</button>`).join('')}</div>
+    <label class="field">Points to win</label>
+    <div class="row" data-vp>${[8, 10, 12].map((n) => `<button class="btn ${n === 10 ? '' : 'secondary'} small" data-v="${n}">${n}</button>`).join('')}</div>
+    <div class="actions"><button class="btn secondary" data-close>Cancel</button><button class="btn" data-go>Start</button></div>`, {
+    onMount: (m, close) => {
+      let n = 3, vp = 10;
+      const group = (sel, set) => m.querySelectorAll(`${sel} button`).forEach((b) => (b.onclick = () => {
+        m.querySelectorAll(`${sel} button`).forEach((x) => x.classList.add('secondary'));
+        b.classList.remove('secondary');
+        set(Number(b.dataset.v));
+      }));
+      group('[data-n]', (v) => (n = v));
+      group('[data-vp]', (v) => (vp = v));
+      m.querySelector('[data-go]').onclick = async () => {
+        close();
+        const s = new HostSession({ profile: app.profile, online: false, maxPlayers: n + 1, winPoints: vp, name: 'Practice' });
+        await s.open();
+        for (let i = 0; i < n; i++) s.addBot();
+        attachSession(s);
+        s.start();
+      };
+    },
+  });
+}
+
+// --------------------------------------------------------------------------
+// Online: lobby browser
+// --------------------------------------------------------------------------
+function ensureDirectory() {
+  if (!app.directory) {
+    app.directory = new Directory();
+    app.directory.start();
+  }
+  return app.directory;
+}
+
+function showOnline() {
+  app.screen = 'online';
+  const dir = ensureDirectory();
+  board.setAutoRotate(true);
+  ui.innerHTML = `
+    <div class="screen">
+      <div class="browser panel dark">
+        <header>
+          <button class="btn secondary small" data-back>← Back</button>
+          <h2 style="font-size:28px">Lobbies</h2>
+          <div class="spacer"></div>
+          <span class="muted" data-netstatus style="font-size:13px"></span>
+        </header>
+        <div class="lobby-list" data-list></div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn" data-host>＋ Host a lobby</button>
+          <div class="spacer"></div>
+          <input class="input" style="width:150px;text-transform:uppercase" maxlength="6" placeholder="Lobby code" data-code>
+          <button class="btn secondary" data-join>Join by code</button>
+        </div>
+      </div>
+    </div>`;
+  ui.querySelector('[data-back]').onclick = showTitle;
+  ui.querySelector('[data-host]').onclick = showHostDialog;
+  ui.querySelector('[data-join]').onclick = () => {
+    const code = ui.querySelector('[data-code]').value.trim().toUpperCase();
+    if (code.length < 4) return toast('Enter a lobby code', { err: true });
+    const known = dir.lobbies.get(code);
+    if (!known || known.locked) askPasswordAndJoin(code, !known);
+    else joinLobby(code, '');
+  };
+  const draw = () => {
+    if (app.screen !== 'online') return;
+    const list = dir.list();
+    const peers = dir.peerCount();
+    ui.querySelector('[data-netstatus]').innerHTML = `<span class="net-dot ${peers ? 'on' : ''}"></span> ${peers ? `Online · ${peers} player${peers === 1 ? '' : 's'} browsing` : 'Searching for players…'}`;
+    const el = ui.querySelector('[data-list]');
+    if (!list.length) {
+      el.innerHTML = `<div class="empty"><div style="font-size:42px" class="emoji">🏝️</div><p>No open lobbies yet.<br>Host one and invite your friends with the lobby code!</p><p style="font-size:12px">Lobbies are discovered peer-to-peer. It can take a few seconds for them to appear.</p></div>`;
+      return;
+    }
+    el.innerHTML = list.map((l) => `
+      <div class="lobby-item" data-id="${esc(l.id)}">
+        <div class="emoji" style="font-size:28px">${l.locked ? '🔒' : '🏝️'}</div>
+        <div style="flex:1;min-width:0">
+          <div class="name">${esc(l.name)}</div>
+          <div class="meta">Host: ${esc(l.host)} · Code ${esc(l.id)}</div>
+        </div>
+        ${l.locked ? '<span class="pill lock">Password</span>' : '<span class="pill open">Open</span>'}
+        ${l.status === 'playing' ? '<span class="pill playing">In game</span>' : ''}
+        <div class="count">${l.players}/${l.max}</div>
+      </div>`).join('');
+    el.querySelectorAll('.lobby-item').forEach((it) => (it.onclick = () => {
+      const l = dir.lobbies.get(it.dataset.id);
+      if (!l) return;
+      // in-progress games accept only returning players; the host decides and replies with a reason
+      if (l.status !== 'playing' && l.players >= l.max) return toast('That lobby is full', { err: true });
+      if (l.locked) askPasswordAndJoin(l.id);
+      else joinLobby(l.id, '');
+    }));
+  };
+  draw();
+  const off = dir.on('change', draw);
+  const timer = setInterval(() => { if (app.screen !== 'online') { clearInterval(timer); off(); } else draw(); }, 2000);
+}
+
+function askPasswordAndJoin(id, unknown = false) {
+  openModal(`
+    <h2>${unknown ? 'Join lobby' : 'Password required'}</h2>
+    <p>${unknown ? `Joining lobby <b>${esc(id)}</b>. Leave the password empty if the lobby has none.` : 'This lobby is protected.'}</p>
+    <input class="input" type="password" data-pw placeholder="Password" maxlength="40">
+    <div class="actions"><button class="btn secondary" data-close>Cancel</button><button class="btn" data-ok>Join</button></div>`, {
+    onMount: (m, close) => {
+      const inp = m.querySelector('[data-pw]');
+      inp.focus();
+      const go = () => { close(); joinLobby(id, inp.value); };
+      m.querySelector('[data-ok]').onclick = go;
+      inp.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    },
+  });
+}
+
+async function joinLobby(id, password) {
+  const closeWait = openModal(`<h2>Joining…</h2><p><span class="loading"></span>&nbsp; Connecting directly to the host's computer. This usually takes 2–10 seconds.</p><div class="actions"><button class="btn secondary" data-close>Cancel</button></div>`, { dismissable: false });
+  const s = new ClientSession({ profile: app.profile });
+  let cancelled = false;
+  const origClose = closeWait;
+  modalRoot.querySelector('[data-close]')?.addEventListener('click', () => { cancelled = true; s.leave(); });
+  try {
+    await s.join(id, password);
+    origClose();
+    if (cancelled) return s.leave();
+    audio.play('join');
+    attachSession(s);
+  } catch (e) {
+    origClose();
+    if (!cancelled) {
+      audio.play('error');
+      openModal(`<h2>Couldn't join</h2><p>${esc(e.message)}</p><div class="actions"><button class="btn" data-close>OK</button></div>`);
+    }
+  }
+}
+
+function showHostDialog() {
+  openModal(`
+    <h2>Host a lobby</h2>
+    <label class="field">Lobby name</label>
+    <input class="input" data-name maxlength="40" value="${esc(app.profile.name)}'s island">
+    <label class="field">Password (optional — leave empty for an open lobby)</label>
+    <input class="input" data-pw type="password" maxlength="40" placeholder="No password">
+    <label class="field">Max players</label>
+    <div class="row" data-max>${[2, 3, 4].map((n) => `<button class="btn ${n === 4 ? '' : 'secondary'} small" data-v="${n}">${n}</button>`).join('')}</div>
+    <label class="field">Points to win</label>
+    <div class="row" data-vp>${[8, 10, 12].map((n) => `<button class="btn ${n === 10 ? '' : 'secondary'} small" data-v="${n}">${n}</button>`).join('')}</div>
+    <div class="actions"><button class="btn secondary" data-close>Cancel</button><button class="btn" data-go>Create lobby</button></div>`, {
+    onMount: (m, close) => {
+      let max = 4, vp = 10;
+      const group = (sel, set) => m.querySelectorAll(`${sel} button`).forEach((b) => (b.onclick = () => {
+        m.querySelectorAll(`${sel} button`).forEach((x) => x.classList.add('secondary'));
+        b.classList.remove('secondary');
+        set(Number(b.dataset.v));
+      }));
+      group('[data-max]', (v) => (max = v));
+      group('[data-vp]', (v) => (vp = v));
+      m.querySelector('[data-go]').onclick = async () => {
+        const name = m.querySelector('[data-name]').value.trim() || `${app.profile.name}'s island`;
+        const pw = m.querySelector('[data-pw]').value;
+        close();
+        const s = new HostSession({ profile: app.profile, name, password: pw, maxPlayers: max, winPoints: vp, online: true, directory: ensureDirectory() });
+        await s.open();
+        attachSession(s);
+      };
+    },
+  });
+}
+
+// --------------------------------------------------------------------------
+// Session wiring
+// --------------------------------------------------------------------------
+function attachSession(s) {
+  if (app.session && app.session !== s) app.session.leave();
+  app.session = s;
+  app.view = null;
+  app.lastSeq = -1;
+  app.lastLogLen = 0;
+  app.buildMode = null;
+  app.unread = 0;
+  app.myTurnNotified = -1;
+  s.on('lobby', (lobby) => {
+    if (app.session !== s) return;
+    if (!lobby.started) {
+      if (app.screen === 'game') {
+        // rematch: back to lobby
+        app.view = null;
+        closeAllModals();
+      }
+      if (app.screen !== 'lobby') showLobby();
+      else renderLobby();
+    } else if (app.screen === 'game') {
+      updatePlayers();
+    }
+  });
+  s.on('state', (view) => { if (app.session === s) onState(view); });
+  s.on('chat', (msg) => { if (app.session === s) onChat(msg); });
+  s.on('emote', (msg) => { if (app.session === s) onEmote(msg); });
+  s.on('error', (msg) => { if (app.session === s) { audio.play('error'); toast(esc(msg), { err: true }); } });
+  s.on('closed', (reason) => {
+    if (app.session !== s) return;
+    app.session = null;
+    closeAllModals();
+    openModal(`<h2>Disconnected</h2><p>${esc(reason)}</p><div class="actions"><button class="btn" data-close>OK</button></div>`);
+    showOnline();
+  });
+  if (s.lobby && !s.lobby.started) showLobby();
+}
+
+async function leaveSession(ask = true) {
+  const s = app.session;
+  if (!s) return showTitle();
+  const inGame = app.view && app.view.phase !== 'ended';
+  if (ask && inGame) {
+    const ok = await confirmModal('Leave game?', s.isHost && s.online ? 'You are the host. Leaving ends the game for everyone.' : 'Are you sure you want to leave this game?', 'Leave', true);
+    if (!ok) return;
+  }
+  s.leave();
+  app.session = null;
+  app.view = null;
+  if (s.online === false) showTitle();
+  else showOnline();
+}
+
+// --------------------------------------------------------------------------
+// Lobby room
+// --------------------------------------------------------------------------
+function showLobby() {
+  app.screen = 'lobby';
+  closeAllModals();
+  board.clearPieces();
+  board.setMode(null);
+  board.setAutoRotate(true);
+  const s = app.session;
+  ui.innerHTML = `
+    <div class="lobby-room">
+      <div class="seats panel" data-seats></div>
+      <div class="center">
+        <div class="panel lobby-bar" data-bar></div>
+      </div>
+      <div class="chat panel" style="height:min(560px,80vh);align-self:start">
+        <h3 style="margin-bottom:8px">Chat</h3>
+        <div class="msgs" data-msgs></div>
+        <form data-chat><input class="input" style="background:rgba(0,0,0,.3);color:#fff;border-color:rgba(255,255,255,.15)" maxlength="200" placeholder="Say something…"><button class="btn small">Send</button></form>
+      </div>
+    </div>`;
+  const form = ui.querySelector('[data-chat]');
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const inp = form.querySelector('input');
+    s.sendChat(inp.value);
+    inp.value = '';
+  };
+  renderChatMessages(ui.querySelector('[data-msgs]'));
+  renderLobby();
+}
+
+function renderLobby() {
+  const s = app.session;
+  if (!s || !s.lobby) return;
+  const L = s.lobby;
+  board.setBoard(L.board);
+  const seatsEl = ui.querySelector('[data-seats]');
+  if (!seatsEl) return;
+  const seatsHTML = L.seats.map((seat, i) => `
+    <div class="seat" style="--c:${colorHex(seat.profile.color)}">
+      ${avatarHTML(seat.profile.avatar, seat.profile.color, 52)}
+      <div style="flex:1;min-width:0">
+        <div class="nm">${esc(seat.profile.name)} ${i === s.mySeat ? '<span class="muted">(you)</span>' : ''}</div>
+        <div class="sub">${seat.host ? '👑 Host · ' : ''}${seat.kind === 'bot' ? '🤖 Bot · ' : ''}${esc(AVATARS[seat.profile.avatar].name)}</div>
+      </div>
+      ${i === s.mySeat ? '<button class="btn secondary small" data-edit>Edit</button>' : ''}
+      ${s.isHost && i > 0 ? `<button class="btn danger small" data-kick="${i}" title="Remove">✕</button>` : ''}
+    </div>`).join('');
+  const empty = Math.max(0, L.max - L.seats.length);
+  seatsEl.innerHTML = `
+    <div class="row"><h2 style="font-size:24px">${esc(L.name)}</h2></div>
+    <div class="row muted" style="font-size:13px">${L.locked ? '🔒 Password protected' : '🔓 Open lobby'} · ${L.winPoints} points to win</div>
+    ${seatsHTML}
+    ${Array.from({ length: empty }).map(() => `<div class="seat emptyseat">${s.isHost ? '<button class="btn secondary small" data-addbot>＋ Add bot</button>' : 'Waiting for player…'}</div>`).join('')}`;
+  seatsEl.querySelector('[data-edit]')?.addEventListener('click', () => {
+    const others = L.seats.filter((_, i) => i !== s.mySeat);
+    showProfileEditor({
+      takenAvatars: others.map((o) => o.profile.avatar),
+      takenColors: others.map((o) => o.profile.color),
+      onSave: (p) => s.setMyProfile(p),
+    });
+  });
+  seatsEl.querySelectorAll('[data-kick]').forEach((b) => (b.onclick = () => s.removeSeat(Number(b.dataset.kick))));
+  seatsEl.querySelectorAll('[data-addbot]').forEach((b) => (b.onclick = () => s.addBot()));
+
+  const bar = ui.querySelector('[data-bar]');
+  bar.innerHTML = `
+    ${s.online !== false ? `<div class="col" style="gap:2px;align-items:center"><span class="muted" style="font-size:12px">LOBBY CODE</span><span class="code-box">${esc(L.id)}</span></div>` : ''}
+    <button class="btn secondary" data-leave>Leave</button>
+    ${s.isHost ? '<button class="btn secondary" data-reroll>🎲 New map</button>' : ''}
+    ${s.isHost ? `<button class="btn big" data-start ${L.seats.length < 2 ? 'disabled' : ''}>Start game</button>` : '<span class="muted">Waiting for the host to start…</span>'}`;
+  bar.querySelector('[data-leave]').onclick = () => leaveSession(false);
+  bar.querySelector('[data-reroll]')?.addEventListener('click', () => s.rerollMap());
+  bar.querySelector('[data-start]')?.addEventListener('click', () => {
+    try { s.start(); } catch (e) { toast(esc(e.message), { err: true }); }
+  });
+}
+
+function renderChatMessages(el) {
+  if (!el || !app.session) return;
+  el.innerHTML = app.session.chat.map(chatLine).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+function chatLine(m) {
+  if (m.system) return `<div class="msg sys">${esc(m.text)}</div>`;
+  const seat = app.session?.lobby?.seats?.[m.seat];
+  const col = seat ? colorHex(seat.profile.color) : '#fff';
+  return `<div class="msg"><span class="who" style="color:${col}">${esc(m.name)}:</span> ${esc(m.text)}</div>`;
+}
+
+function onChat(msg) {
+  const el = ui.querySelector('[data-msgs]');
+  if (el) {
+    el.insertAdjacentHTML('beforeend', chatLine(msg));
+    el.scrollTop = el.scrollHeight;
+  }
+  if (app.screen === 'game' && app.sideTab !== 'chat' && !msg.system) {
+    app.unread++;
+    renderTabs();
+  }
+  if (!msg.system && msg.seat !== app.session?.mySeat) audio.play('chat');
+}
+
+// --------------------------------------------------------------------------
+// Game screen
+// --------------------------------------------------------------------------
+function showGame() {
+  app.screen = 'game';
+  closeAllModals();
+  board.setAutoRotate(false);
+  board.focusOverview(true);
+  ui.innerHTML = `
+    <div class="hud">
+      <div class="players" data-players></div>
+      <div class="status panel" data-status></div>
+      <div class="dice-wrap hidden" data-dice>
+        ${dieHTML('ivory')}${dieHTML('red')}
+        <div class="dice-sum" data-dsum></div>
+      </div>
+      <div class="topright">
+        <div class="bank panel" data-bank title="Bank"></div>
+        <button class="btn secondary icon" data-mute title="Mute / unmute all sound">${audio.settings.master > 0 && (audio.settings.musicOn || audio.settings.sfxOn) ? '🔊' : '🔇'}</button>
+        <button class="btn secondary icon" data-emotebtn title="Emotes">😊</button>
+        <button class="btn secondary icon" data-costs title="Building costs">📋</button>
+        <button class="btn secondary icon" data-settings title="Settings">⚙️</button>
+        <button class="btn secondary icon" data-menu title="Leave game">🚪</button>
+      </div>
+      <div class="sidepanel panel">
+        <div class="tabs" data-tabs></div>
+        <div class="log" data-log></div>
+        <div class="chat hidden" data-chatwrap style="flex:1;min-height:0">
+          <div class="msgs" data-msgs></div>
+          <form data-chat><input class="input" style="background:rgba(0,0,0,.3);color:#fff;border-color:rgba(255,255,255,.15)" maxlength="200" placeholder="Message…"><button class="btn small">Send</button></form>
+        </div>
+      </div>
+      <div data-offer></div>
+      <div data-hint></div>
+      <div class="bottombar">
+        <div class="hand panel" data-hand></div>
+        <div class="actions panel" data-actions></div>
+      </div>
+      <div class="emote-picker panel hidden" data-emotes></div>
+    </div>`;
+  const form = ui.querySelector('[data-chat]');
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const inp = form.querySelector('input');
+    app.session.sendChat(inp.value);
+    inp.value = '';
+  };
+  ui.querySelector('[data-settings]').onclick = showSettings;
+  ui.querySelector('[data-mute]').onclick = (e) => {
+    const on = audio.settings.musicOn || audio.settings.sfxOn;
+    audio.set('musicOn', !on);
+    audio.set('sfxOn', !on);
+    e.currentTarget.textContent = on ? '🔇' : '🔊';
+  };
+  ui.querySelector('[data-costs]').onclick = showCosts;
+  ui.querySelector('[data-menu]').onclick = () => leaveSession(true);
+  const ep = ui.querySelector('[data-emotes]');
+  ep.innerHTML = EMOTES.map((e) => `<button class="${e.length > 3 ? 'txt' : ''}" data-e="${esc(e)}">${esc(e)}</button>`).join('');
+  ui.querySelector('[data-emotebtn]').onclick = () => ep.classList.toggle('hidden');
+  ep.querySelectorAll('[data-e]').forEach((b) => (b.onclick = () => {
+    const now = Date.now();
+    if (app.lastEmote && now - app.lastEmote < 1300) return;
+    app.lastEmote = now;
+    app.session.sendEmote(b.dataset.e);
+    ep.classList.add('hidden');
+  }));
+  renderChatMessages(ui.querySelector('[data-msgs]'));
+  renderTabs();
+}
+
+const EMOTES = ['👋', '😄', '😂', '😮', '😢', '😡', '👍', '👏', '🤝', '🤔', '😈', '🙏', 'GG', 'Nice!', 'Oops', 'Hurry!'];
+
+function dieHTML(kind) {
+  const layouts = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  const face = (n) => `<div class="face f${n}">${Array.from({ length: 9 }, (_, i) => (layouts[n].includes(i) ? '<div class="pip"></div>' : '<div></div>')).join('')}</div>`;
+  return `<div class="die ${kind === 'red' ? 'red' : ''}" data-die>${[1, 2, 3, 4, 5, 6].map(face).join('')}</div>`;
+}
+
+const DIE_ROT = { 1: [0, 0], 2: [0, -90], 3: [-90, 0], 4: [90, 0], 5: [0, 90], 6: [0, 180] };
+let diceSpin = 0;
+function showDice(dice, animate = true) {
+  const dies = ui.querySelectorAll('[data-die]');
+  if (!dies.length || !dice) return;
+  ui.querySelector('[data-dice]')?.classList.remove('hidden');
+  diceSpin += 2;
+  dies.forEach((d, i) => {
+    const [x, y] = DIE_ROT[dice[i]];
+    const k = animate ? diceSpin + i : diceSpin;
+    d.style.transition = animate ? '' : 'none';
+    d.style.transform = `rotateX(${x + 360 * k}deg) rotateY(${y + 360 * (k + 1)}deg)`;
+  });
+  const sum = ui.querySelector('[data-dsum]');
+  if (sum) {
+    sum.textContent = '';
+    setTimeout(() => { sum.textContent = dice[0] + dice[1]; }, animate ? 900 : 0);
+  }
+}
+
+function renderTabs() {
+  const el = ui.querySelector('[data-tabs]');
+  if (!el) return;
+  el.innerHTML = `<div class="tab ${app.sideTab === 'log' ? 'on' : ''}" data-t="log">📜 Log</div><div class="tab ${app.sideTab === 'chat' ? 'on' : ''}" data-t="chat">💬 Chat${app.unread ? '<span class="dot"></span>' : ''}</div>`;
+  el.querySelectorAll('.tab').forEach((t) => (t.onclick = () => {
+    app.sideTab = t.dataset.t;
+    if (app.sideTab === 'chat') app.unread = 0;
+    ui.querySelector('[data-log]').classList.toggle('hidden', app.sideTab !== 'log');
+    ui.querySelector('[data-chatwrap]').classList.toggle('hidden', app.sideTab !== 'chat');
+    renderTabs();
+    if (app.sideTab === 'chat') {
+      const m = ui.querySelector('[data-msgs]');
+      m.scrollTop = m.scrollHeight;
+      ui.querySelector('[data-chat] input').focus();
+    }
+  }));
+}
+
+function showCosts() {
+  openModal(`<h2>Building costs</h2>
+    <div class="costs" style="font-size:16px;gap:10px 16px;margin-top:12px">
+      <span class="e">${costHTML(COSTS.road)}</span><span><b>Road</b>: 0 VP</span>
+      <span class="e">${costHTML(COSTS.settlement)}</span><span><b>Settlement</b>: 1 VP</span>
+      <span class="e">${costHTML(COSTS.city)}</span><span><b>City</b>: 2 VP</span>
+      <span class="e">${costHTML(COSTS.dev)}</span><span><b>Progress card</b></span>
+    </div>
+    <p style="margin-top:14px">Grand Road (5+ continuous segments): 2 VP · Mightiest Guard (3+ Wardens played): 2 VP</p>
+    <div class="actions"><button class="btn" data-close>Close</button></div>`);
+}
+
+// ----- state handling -------------------------------------------------------
+function onState(view) {
+  const first = !app.view;
+  const prev = app.view;
+  app.view = view;
+  if (app.screen !== 'game') {
+    showGame();
+    board.clearPieces();
+    board.animateNew = false;
+  }
+  if (first || view.seq < app.lastSeq) {
+    board.clearPieces();
+    board.animateNew = false;
+    app.lastLogLen = 0;
+  }
+  const isNew = view.seq > app.lastSeq;
+  app.lastSeq = view.seq;
+  board.syncState(view);
+  if (isNew && !first) processEvents(view, prev);
+  if (first && view.dice) showDice(view.dice, false);
+  if (app.buildMode && !buildModeValid()) app.buildMode = null;
+  updateHUD();
+  updateBoardMode();
+  checkRequiredModals();
+}
+
+function me() {
+  return app.session?.mySeat ?? -1;
+}
+
+function processEvents(view, prev) {
+  const mine = me();
+  for (const e of view.events || []) {
+    switch (e.type) {
+      case 'roll': {
+        audio.play('dice');
+        showDice(e.dice, true);
+        const sum = e.dice[0] + e.dice[1];
+        setTimeout(() => {
+          board.highlightRoll(sum);
+          if (sum !== 7) board.showProduction(view, sum);
+        }, 900);
+        break;
+      }
+      case 'produce': {
+        if (e.roll == null && e.vertex != null) board.showSetupGain(view, e.vertex);
+        const g = e.gains?.[mine];
+        if (g && handTotal(g) > 0) {
+          setTimeout(() => {
+            audio.play('produce');
+            bumpCards(g);
+          }, e.roll == null ? 200 : 1000);
+        }
+        break;
+      }
+      case 'seven':
+        setTimeout(() => {
+          audio.play('seven');
+          toast(`<span class="emoji">🏴‍☠️</span> The Raider strikes!`, { big: true });
+        }, 900);
+        break;
+      case 'build':
+        audio.play(e.what === 'city' ? 'city' : e.what === 'road' ? 'road' : 'settlement');
+        break;
+      case 'raider':
+        audio.play('raider');
+        break;
+      case 'steal':
+        audio.play('steal');
+        if (e.target === mine) toast(`${playerName(view, e.player)} stole ${e.secret ? resIcon(e.secret.resource) : 'a card'} from you!`, { err: true });
+        else if (e.player === mine && e.secret) toast(`You stole ${resIcon(e.secret.resource)} from ${playerName(view, e.target)}`);
+        break;
+      case 'buyDev':
+        audio.play('card');
+        if (e.player === mine && e.secret) toast(`You drew <span class="emoji">${DEV_INFO[e.secret.card].icon}</span> <b>${DEV_INFO[e.secret.card].name}</b>`);
+        break;
+      case 'playDev':
+        audio.play('card');
+        if (e.player !== mine) toast(`${playerName(view, e.player)} played <span class="emoji">${DEV_INFO[e.card].icon}</span> <b>${DEV_INFO[e.card].name}</b>`);
+        break;
+      case 'monopoly':
+        if (e.player !== mine) toast(`${playerName(view, e.player)} claimed all ${resIcon(e.resource)} (${e.total})`, { err: true });
+        break;
+      case 'award':
+        audio.play('award');
+        toast(`${playerName(view, e.player)} ${e.award === 'road' ? 'built the <b>Grand Road</b> 🛤️' : 'now leads the <b>Mightiest Guard</b> 🛡️'}`, { big: true });
+        break;
+      case 'trade':
+        audio.play('trade');
+        break;
+      case 'offer':
+        if (e.player !== mine) audio.play('chat');
+        break;
+      case 'discard':
+        audio.play('card');
+        break;
+      case 'turn':
+        if (e.player === mine) {
+          audio.play('turn');
+          toast('Your turn!', { big: true, life: 1.6 });
+        }
+        break;
+      case 'win':
+        setTimeout(() => showWinner(view), 600);
+        break;
+    }
+  }
+}
+
+function bumpCards(g) {
+  for (const r of RESOURCES) {
+    if (!g[r]) continue;
+    const c = ui.querySelector(`.rcard[data-r="${r}"]`);
+    if (c) {
+      c.classList.remove('bump');
+      void c.offsetWidth;
+      c.classList.add('bump');
+    }
+  }
+}
+
+function updateHUD() {
+  updatePlayers();
+  updateStatus();
+  updateBank();
+  updateHand();
+  updateActions();
+  updateOffer();
+  updateLog();
+  updateHint();
+}
+
+function updatePlayers() {
+  const v = app.view;
+  const el = ui.querySelector('[data-players]');
+  if (!v || !el) return;
+  const seats = app.session.lobby?.seats || [];
+  const prevBubbles = {};
+  el.querySelectorAll('.bubble').forEach((b) => (prevBubbles[b.dataset.seat] = b));
+  el.innerHTML = v.players.map((p, i) => {
+    const active = v.phase !== 'ended' && v.current === i;
+    const offline = seats[i] && seats[i].kind === 'human' && !seats[i].connected;
+    const vp = publicVP(v, i);
+    const hidden = i === me() ? totalVP(v, i) - vp : 0;
+    return `
+      <div class="pcard panel ${active ? 'active' : ''} ${offline ? 'offline' : ''}" style="--c:${colorHex(p.color)}" data-seat="${i}">
+        ${active ? '<div class="turn-arrow">▶</div>' : ''}
+        ${avatarHTML(p.avatar, p.color, 54)}
+        <div class="info">
+          <div class="nm">${esc(p.name)}${p.isBot ? ' <span class="muted" style="font-size:11px">BOT</span>' : ''}${offline ? ' <span class="muted" style="font-size:11px">OFFLINE</span>' : ''}${i === me() ? ' <span class="muted" style="font-size:11px">(you)</span>' : ''}</div>
+          <div class="stats">
+            <span title="Resource cards">🂠 ${p.handCount}</span>
+            <span title="Progress cards">📜 ${p.devCount}</span>
+            <span title="Wardens played">🛡️ ${p.knights}</span>
+            <span title="Longest road">🛤️ ${v.roadLengths?.[i] ?? 0}</span>
+          </div>
+          <div class="stats">
+            ${v.longestRoad === i ? '<span class="badge">Grand Road +2</span>' : ''}
+            ${v.largestArmy === i ? '<span class="badge">Mightiest Guard +2</span>' : ''}
+          </div>
+        </div>
+        <div class="vp" title="Victory points">${vp}${hidden ? `<span style="font-size:14px;color:#c7b8ff">+${hidden}</span>` : ''}<small>VP</small></div>
+      </div>`;
+  }).join('');
+  // keep running emote bubbles
+  for (const [seat, b] of Object.entries(prevBubbles)) {
+    const card = el.querySelector(`.pcard[data-seat="${seat}"]`);
+    if (card) card.appendChild(b);
+  }
+}
+
+function updateStatus() {
+  const v = app.view;
+  const el = ui.querySelector('[data-status]');
+  if (!el) return;
+  const mine = v.current === me();
+  el.classList.toggle('mine', mine && v.phase !== 'ended');
+  let main, sub = '';
+  if (v.phase === 'ended') {
+    main = `🏆 ${playerName(v, v.winner)} wins!`;
+  } else if (v.sub === 'discard') {
+    const need = v.discards[me()];
+    main = need ? `Discard ${need} cards` : 'Waiting for players to discard…';
+    sub = Object.keys(v.discards).map((p) => playerName(v, Number(p))).join(', ');
+  } else if (mine) {
+    main = { setupSettlement: 'Place your settlement', setupRoad: 'Place a road beside it', roll: 'Roll the dice', main: 'Trade and build', moveRaider: 'Move the Raider', steal: 'Choose who to rob', roadBuilding: `Place ${v.freeRoads} free road${v.freeRoads === 1 ? '' : 's'}` }[v.sub] || describeSub(v);
+    sub = v.phase === 'setup' ? `Setup · round ${v.setupIndex < v.players.length ? 1 : 2}` : `Turn ${v.turnNumber}`;
+  } else {
+    main = `${playerName(v, v.current)} — ${describeSub(v).toLowerCase()}`;
+    sub = v.phase === 'setup' ? 'Setup phase' : `Turn ${v.turnNumber}`;
+  }
+  el.innerHTML = `<div>${main}${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+}
+
+function updateBank() {
+  const v = app.view;
+  const el = ui.querySelector('[data-bank]');
+  if (!el) return;
+  el.innerHTML = RESOURCES.map((r) => `<div class="b" title="${RESOURCE_INFO[r].name} in bank"><span class="e">${RESOURCE_INFO[r].icon}</span>${v.bank[r]}</div>`).join('') +
+    `<div class="b" title="Progress cards left"><span class="e">📜</span>${v.devDeckCount ?? 0}</div>`;
+}
+
+function updateHand() {
+  const v = app.view;
+  const el = ui.querySelector('[data-hand]');
+  if (!el) return;
+  const p = v.players[me()];
+  if (!p || !p.hand) { el.innerHTML = '<span class="muted">Spectating</span>'; return; }
+  const playable = new Set(playableDev(v, me()));
+  const groups = {};
+  for (const d of p.dev) {
+    groups[d.type] ||= { count: 0, fresh: 0 };
+    groups[d.type].count++;
+    if (d.turn >= v.turnNumber) groups[d.type].fresh++;
+  }
+  el.innerHTML = RESOURCES.map((r) => `
+    <div class="rcard r-${r} ${p.hand[r] ? '' : 'zero'}" data-r="${r}" title="${RESOURCE_INFO[r].name}">
+      <div class="ic">${RESOURCE_INFO[r].icon}</div><div class="lbl">${RESOURCE_INFO[r].name}</div><div class="cnt">${p.hand[r]}</div>
+    </div>`).join('') +
+    (p.dev.length ? '<div class="divider"></div>' : '') +
+    Object.entries(groups).map(([type, g]) => {
+      const can = playable.has(type) || type === 'vp'; // monuments are passive, never greyed out
+      return `<div class="dcard ${can ? '' : 'disabled'}" data-dev="${type}" title="${esc(DEV_INFO[type].name)}: ${esc(DEV_INFO[type].text)}${g.fresh && type !== 'vp' ? ' (bought this turn; playable from next turn)' : ''}">
+        <div class="ic">${DEV_INFO[type].icon}</div><div class="lbl">${DEV_INFO[type].name}</div>
+        ${g.count > 1 ? `<div class="cnt">${g.count}</div>` : ''}
+        ${g.fresh && type !== 'vp' ? '<div class="new">NEW</div>' : ''}
+      </div>`;
+    }).join('');
+  el.querySelectorAll('[data-dev]').forEach((d) => (d.onclick = () => playDevCard(d.dataset.dev)));
+}
+
+function canAfford(hand, cost) {
+  return Object.entries(cost).every(([r, n]) => hand[r] >= n);
+}
+
+function updateActions() {
+  const v = app.view;
+  const el = ui.querySelector('[data-actions]');
+  if (!el) return;
+  const i = me();
+  const p = v.players[i];
+  const myTurn = v.phase === 'play' && v.current === i;
+  const mainPhase = myTurn && v.sub === 'main';
+  const hand = p?.hand || {};
+  const left = p ? piecesLeft(v, i) : {};
+  const can = {
+    road: mainPhase && canAfford(hand, COSTS.road) && left.road > 0 && validRoadSpots(v, i).length > 0,
+    settlement: mainPhase && canAfford(hand, COSTS.settlement) && left.settlement > 0 && validSettlementSpots(v, i).length > 0,
+    city: mainPhase && canAfford(hand, COSTS.city) && left.city > 0 && validCitySpots(v, i).length > 0,
+    dev: mainPhase && canAfford(hand, COSTS.dev) && (v.devDeckCount ?? 0) > 0,
+  };
+  const btn = (key, ic, label, cost, enabled, extra = '', k = '') =>
+    `<button class="abtn ${app.buildMode === key ? 'on' : ''} ${extra}" data-a="${key}" ${enabled ? '' : 'disabled'} title="${label}">${k ? `<span class="key">${k}</span>` : ''}<span class="ic">${ic}</span>${label}${cost ? `<span class="cost">${cost}</span>` : ''}</button>`;
+  el.innerHTML =
+    (myTurn && v.sub === 'roll' ? btn('roll', '🎲', 'Roll', '', true, 'primary pulse', 'R') : '') +
+    btn('trade', '🤝', 'Trade', '', mainPhase, '', 'T') +
+    btn('road', '🛤️', `Road ${left.road ?? ''}`, costHTML(COSTS.road), can.road, '', '1') +
+    btn('settlement', '🏠', `Settle ${left.settlement ?? ''}`, costHTML(COSTS.settlement), can.settlement, '', '2') +
+    btn('city', '🏰', `City ${left.city ?? ''}`, costHTML(COSTS.city), can.city, '', '3') +
+    btn('dev', '📜', 'Card', costHTML(COSTS.dev), can.dev, '', '4') +
+    (myTurn && v.sub === 'roadBuilding' ? btn('endRB', '⏭️', 'Stop', '', true) : '') +
+    btn('end', '⌛', 'End turn', '', mainPhase, mainPhase ? 'primary' : '', 'E');
+  el.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => doAction(b.dataset.a)));
+}
+
+function doAction(a) {
+  const v = app.view;
+  if (!v) return;
+  const s = app.session;
+  switch (a) {
+    case 'roll':
+      if (v.current === me() && v.sub === 'roll') s.act({ type: 'roll' });
+      break;
+    case 'end':
+      if (v.current === me() && v.sub === 'main') {
+        app.buildMode = null;
+        s.act({ type: 'endTurn' });
+      }
+      break;
+    case 'trade':
+      if (v.current === me() && v.sub === 'main') showTrade();
+      break;
+    case 'dev':
+      if (v.current === me() && v.sub === 'main') s.act({ type: 'buyDev' });
+      break;
+    case 'endRB':
+      s.act({ type: 'endRoadBuilding' });
+      break;
+    case 'road':
+    case 'settlement':
+    case 'city':
+      app.buildMode = app.buildMode === a ? null : a;
+      updateActions();
+      updateBoardMode();
+      updateHint();
+      break;
+  }
+}
+
+function buildModeValid() {
+  const v = app.view;
+  return v && v.phase === 'play' && v.current === me() && v.sub === 'main';
+}
+
+function updateBoardMode() {
+  const v = app.view;
+  if (!v) return board.setMode(null);
+  const i = me();
+  const color = v.players[i]?.color;
+  const act = (a) => app.session.act(a);
+  let mode = null;
+  if (v.phase !== 'ended' && v.current === i) {
+    if (v.sub === 'setupSettlement') {
+      mode = { kind: 'vertex', ids: validSettlementSpots(v, i, true), ghost: 'settlement', color, onPick: (id) => act({ type: 'placeSettlement', vertex: id }) };
+    } else if (v.sub === 'setupRoad' || v.sub === 'roadBuilding') {
+      mode = { kind: 'edge', ids: validRoadSpots(v, i), ghost: 'road', color, onPick: (id) => act({ type: 'placeRoad', edge: id }) };
+    } else if (v.sub === 'moveRaider') {
+      mode = { kind: 'hex', ids: validRaiderHexes(v), ghost: null, color: 'ivory', onPick: (id) => act({ type: 'moveRaider', hex: id }) };
+    } else if (v.sub === 'main' && app.buildMode) {
+      const done = () => { app.buildMode = null; };
+      if (app.buildMode === 'road') mode = { kind: 'edge', ids: validRoadSpots(v, i), ghost: 'road', color, onPick: (id) => { done(); act({ type: 'placeRoad', edge: id }); } };
+      if (app.buildMode === 'settlement') mode = { kind: 'vertex', ids: validSettlementSpots(v, i), ghost: 'settlement', color, onPick: (id) => { done(); act({ type: 'placeSettlement', vertex: id }); } };
+      if (app.buildMode === 'city') mode = { kind: 'vertex', ids: validCitySpots(v, i), ghost: 'city', color, onPick: (id) => { done(); act({ type: 'placeCity', vertex: id }); } };
+    }
+  }
+  const sig = mode ? `${mode.kind}:${mode.ghost}:${mode.ids.join(',')}` : 'none';
+  if (sig === app.modeSig) {
+    if (board.mode && mode) board.mode.onPick = mode.onPick;
+    return;
+  }
+  app.modeSig = sig;
+  board.setMode(mode);
+}
+
+function updateHint() {
+  const el = ui.querySelector('[data-hint]');
+  if (!el) return;
+  const v = app.view;
+  let text = '';
+  if (app.buildMode && v.sub === 'main') text = `Click a glowing spot to build a ${app.buildMode}. Press <b>Esc</b> to cancel.`;
+  else if (v.current === me() && v.sub === 'moveRaider') text = 'Click a tile to move the Raider there.';
+  else if (v.current === me() && (v.sub === 'setupSettlement')) text = 'Click a glowing corner to found your settlement.';
+  else if (v.current === me() && (v.sub === 'setupRoad' || v.sub === 'roadBuilding')) text = 'Click a glowing edge to lay a road.';
+  el.innerHTML = text ? `<div class="hint-bar panel">💡 ${text}</div>` : '';
+}
+
+function updateLog() {
+  const v = app.view;
+  const el = ui.querySelector('[data-log]');
+  if (!el) return;
+  if (app.lastLogLen > v.log.length || app.lastLogLen === 0) {
+    el.innerHTML = v.log.map((m) => `<div>${formatLog(v, m)}</div>`).join('');
+  } else {
+    // log is capped at 200; rebuild if it was trimmed
+    el.innerHTML = v.log.map((m) => `<div>${formatLog(v, m)}</div>`).join('');
+  }
+  app.lastLogLen = v.log.length;
+  el.scrollTop = el.scrollHeight;
+}
+
+// ----- trade offer box -------------------------------------------------------
+function updateOffer() {
+  const v = app.view;
+  const el = ui.querySelector('[data-offer]');
+  if (!el) return;
+  const t = v.trade;
+  if (!t || v.phase !== 'play') { el.innerHTML = ''; return; }
+  const i = me();
+  const line = `<div class="offer-line"><span class="side">${handToHTML(t.give)}</span> ⇄ <span class="side">${handToHTML(t.want)}</span></div>`;
+  if (t.from === i) {
+    const others = v.players.map((p, k) => k).filter((k) => k !== i);
+    el.innerHTML = `<div class="offer-box panel">
+      <div style="font-weight:700">Your offer: you give ⇄ you get</div>${line}
+      <div class="resp-list">${others.map((k) => {
+        const r = t.responses[k];
+        const p = v.players[k];
+        return `<div class="resp ${r || ''}">${avatarHTML(p.avatar, p.color, 28)} ${esc(p.name)} ${r === 'accept' ? `<button class="btn good small" data-with="${k}">Trade</button>` : r === 'decline' ? '✕' : '<span class="loading" style="width:12px;height:12px;border-width:2px"></span>'}</div>`;
+      }).join('')}</div>
+      <div style="margin-top:10px"><button class="btn secondary small" data-cancel>Cancel offer</button></div></div>`;
+    el.querySelectorAll('[data-with]').forEach((b) => (b.onclick = () => app.session.act({ type: 'confirmTrade', id: t.id, with: Number(b.dataset.with) })));
+    el.querySelector('[data-cancel]').onclick = () => app.session.act({ type: 'cancelTrade' });
+  } else {
+    const myResp = t.responses[i];
+    const hand = v.players[i]?.hand;
+    const canPay = hand && RESOURCES.every((r) => hand[r] >= t.want[r]);
+    el.innerHTML = `<div class="offer-box panel">
+      <div style="font-weight:700">${playerName(v, t.from)} offers: they give ⇄ you give</div>${line}
+      ${myResp ? `<div class="muted">${myResp === 'accept' ? 'You accepted. Waiting for them to confirm…' : 'You declined.'}</div>` : `
+      <div class="row" style="justify-content:center;margin-top:6px">
+        <button class="btn good small" data-acc ${canPay ? '' : 'disabled'}>${canPay ? 'Accept' : "Can't afford"}</button>
+        <button class="btn danger small" data-dec>Decline</button>
+      </div>`}</div>`;
+    el.querySelector('[data-acc]')?.addEventListener('click', () => app.session.act({ type: 'respondTrade', id: t.id, accept: true }));
+    el.querySelector('[data-dec]')?.addEventListener('click', () => app.session.act({ type: 'respondTrade', id: t.id, accept: false }));
+  }
+}
+
+// ----- trade modal ------------------------------------------------------------
+function showTrade() {
+  const v = app.view;
+  const i = me();
+  let tab = 'bank';
+  let give = null, get = null;
+  const offer = { give: emptyH(), want: emptyH() };
+  closeKeyedModal('trade');
+  openModal('<div data-body></div>', {
+    key: 'trade',
+    onMount: (m, close) => {
+      const draw = () => {
+        const v = app.view;
+        if (!v || v.current !== i || v.sub !== 'main') return close();
+        const hand = v.players[i].hand;
+        const ratios = tradeRatios(v, i);
+        let body = `<h2>Trade</h2>
+          <div class="tabbar"><div class="t ${tab === 'bank' ? 'on' : ''}" data-tab="bank">🏦 Bank & harbors</div><div class="t ${tab === 'players' ? 'on' : ''}" data-tab="players">👥 Players</div></div>`;
+        if (tab === 'bank') {
+          body += `<div class="trade-grid">
+            <div><label class="field">You give</label><div class="res-picker">${RESOURCES.map((r) => `
+              <div class="rp click ${give === r ? 'sel' : ''} ${hand[r] < ratios[r] ? 'dis' : ''}" data-give="${r}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n">${hand[r]}</div><div class="ratio">${ratios[r]}:1</div></div>`).join('')}</div></div>
+            <div><label class="field">You receive</label><div class="res-picker">${RESOURCES.map((r) => `
+              <div class="rp click ${get === r ? 'sel' : ''} ${v.bank[r] < 1 || r === give ? 'dis' : ''}" data-get="${r}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n">${v.bank[r]}</div><div class="ratio">bank</div></div>`).join('')}</div></div>
+          </div>
+          <div class="actions"><button class="btn secondary" data-close>Close</button><button class="btn" data-bank ${give && get ? '' : 'disabled'}>Trade ${give ? `${ratios[give]} ${RESOURCE_INFO[give].icon}` : ''} → ${get ? `1 ${RESOURCE_INFO[get].icon}` : ''}</button></div>`;
+        } else {
+          const picker = (side, limit) => `<div class="res-picker">${RESOURCES.map((r) => `
+            <div class="rp ${offer[side][r] ? 'sel' : ''}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n">${offer[side][r]}</div>
+            <div class="pm"><button data-side="${side}" data-r="${r}" data-d="-1">−</button><button data-side="${side}" data-r="${r}" data-d="1" ${limit && offer[side][r] >= limit[r] ? 'disabled' : ''}>+</button></div></div>`).join('')}</div>`;
+          const valid = handTotal(offer.give) > 0 && handTotal(offer.want) > 0 && !RESOURCES.some((r) => offer.give[r] && offer.want[r]);
+          body += `<label class="field">You give (from your hand)</label>${picker('give', hand)}
+            <label class="field">You want</label>${picker('want', null)}
+            <p style="font-size:13px;opacity:.8">Every other player sees your offer and can accept. You then choose who to trade with.</p>
+            <div class="actions"><button class="btn secondary" data-close>Close</button><button class="btn" data-offer ${valid ? '' : 'disabled'}>Send offer</button></div>`;
+        }
+        m.querySelector('[data-body]').innerHTML = body;
+        m.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close));
+        m.querySelectorAll('[data-tab]').forEach((t) => (t.onclick = () => { tab = t.dataset.tab; draw(); }));
+        m.querySelectorAll('[data-give]').forEach((b) => (b.onclick = () => { give = b.dataset.give; if (get === give) get = null; draw(); }));
+        m.querySelectorAll('[data-get]').forEach((b) => (b.onclick = () => { get = b.dataset.get; draw(); }));
+        m.querySelector('[data-bank]')?.addEventListener('click', () => {
+          app.session.act({ type: 'bankTrade', give, get });
+          give = null; get = null;
+        });
+        m.querySelectorAll('[data-side]').forEach((b) => (b.onclick = () => {
+          const side = b.dataset.side, r = b.dataset.r, d = Number(b.dataset.d);
+          offer[side][r] = Math.max(0, Math.min(side === 'give' ? hand[r] : 19, offer[side][r] + d));
+          if (d > 0) offer[side === 'give' ? 'want' : 'give'][r] = 0;
+          draw();
+        }));
+        m.querySelector('[data-offer]')?.addEventListener('click', () => {
+          app.session.act({ type: 'offerTrade', give: offer.give, want: offer.want });
+          close();
+        });
+      };
+      draw();
+      app.tradeRedraw = draw;
+    },
+  });
+}
+
+function emptyH() {
+  return { timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 };
+}
+
+// ----- dev cards ----------------------------------------------------------------
+function playDevCard(type) {
+  const v = app.view;
+  if (type === 'vp') return toast('Monuments count automatically toward your score.');
+  if (!playableDev(v, me()).includes(type)) {
+    if (v.current !== me()) return toast('You can only play cards on your turn.', { err: true });
+    if (v.devPlayed) return toast('Only one progress card per turn.', { err: true });
+    return toast("You can't play that card right now. Cards bought this turn become playable next turn.", { err: true });
+  }
+  if (type === 'knight' || type === 'roadBuilding') return app.session.act({ type: 'playDev', card: type });
+  if (type === 'monopoly') {
+    openModal(`<h2>${DEV_INFO.monopoly.icon} ${DEV_INFO.monopoly.name}</h2><p>Name a resource. Every other player gives you all of theirs.</p>
+      <div class="res-picker" style="justify-content:center">${RESOURCES.map((r) => `<div class="rp click" data-r="${r}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n" style="font-size:12px">${RESOURCE_INFO[r].name}</div></div>`).join('')}</div>
+      <div class="actions"><button class="btn secondary" data-close>Cancel</button></div>`, {
+      onMount: (m, close) => m.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => { close(); app.session.act({ type: 'playDev', card: 'monopoly', resource: b.dataset.r }); })),
+    });
+  }
+  if (type === 'yearOfPlenty') {
+    const picks = [];
+    openModal('<div data-body></div>', {
+      onMount: (m, close) => {
+        const draw = () => {
+          m.querySelector('[data-body]').innerHTML = `<h2>${DEV_INFO.yearOfPlenty.icon} ${DEV_INFO.yearOfPlenty.name}</h2><p>Take any 2 resources from the bank. You may take the same one twice.</p>
+            <div class="res-picker" style="justify-content:center">${RESOURCES.map((r) => `<div class="rp click ${app.view.bank[r] - picks.filter((x) => x === r).length <= 0 ? 'dis' : ''}" data-r="${r}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n">${picks.filter((x) => x === r).length || ''}</div></div>`).join('')}</div>
+            <p style="text-align:center;font-size:22px" class="emoji">${picks.map((r) => RESOURCE_INFO[r].icon).join(' ') || '—'}</p>
+            <div class="actions"><button class="btn secondary" data-reset>Reset</button><button class="btn secondary" data-close>Cancel</button><button class="btn" data-ok ${picks.length === 2 ? '' : 'disabled'}>Take</button></div>`;
+          m.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => { if (picks.length < 2) picks.push(b.dataset.r); draw(); }));
+          m.querySelector('[data-reset]').onclick = () => { picks.length = 0; draw(); };
+          m.querySelector('[data-close]').onclick = close;
+          m.querySelector('[data-ok]').onclick = () => { close(); app.session.act({ type: 'playDev', card: 'yearOfPlenty', resources: picks.slice() }); };
+        };
+        draw();
+      },
+    });
+  }
+}
+
+// ----- required modals (discard, steal) --------------------------------------
+function checkRequiredModals() {
+  const v = app.view;
+  const i = me();
+  // discard
+  const needDiscard = v.sub === 'discard' && v.discards[i];
+  const discardKey = `discard-${v.turnNumber}`;
+  if (needDiscard && !modalRoot.querySelector(`[data-key="${discardKey}"]`)) showDiscard(needDiscard, discardKey);
+  if (!needDiscard) modalRoot.querySelectorAll('[data-key^="discard-"]').forEach((m) => m.remove());
+  // steal
+  const needSteal = v.current === i && v.sub === 'steal';
+  if (needSteal && !modalRoot.querySelector('[data-key="steal"]')) showSteal();
+  if (!needSteal) closeKeyedModal('steal');
+  // trade modal refresh
+  if (modalRoot.querySelector('[data-key="trade"]') && app.tradeRedraw) app.tradeRedraw();
+  if (v.phase === 'ended') {
+    closeKeyedModal('trade');
+  }
+}
+
+function showDiscard(need, key) {
+  const sel = emptyH();
+  openModal('<div data-body></div>', {
+    key,
+    dismissable: false,
+    onMount: (m, close) => {
+      const draw = () => {
+        const hand = app.view.players[me()].hand;
+        const n = handTotal(sel);
+        m.querySelector('[data-body]').innerHTML = `<h2>🏴‍☠️ The Raider strikes!</h2>
+          <p class="discard-hint">You hold more than 7 cards. Choose <b>${need}</b> to discard (${n}/${need}).</p>
+          <div class="res-picker" style="justify-content:center">${RESOURCES.map((r) => `
+            <div class="rp ${sel[r] ? 'sel' : ''}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n">${sel[r]} / ${hand[r]}</div>
+            <div class="pm"><button data-r="${r}" data-d="-1">−</button><button data-r="${r}" data-d="1" ${sel[r] >= hand[r] || n >= need ? 'disabled' : ''}>+</button></div></div>`).join('')}</div>
+          <div class="actions"><button class="btn" data-ok ${n === need ? '' : 'disabled'}>Discard</button></div>`;
+        m.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => {
+          const r = b.dataset.r;
+          sel[r] = Math.max(0, Math.min(hand[r], sel[r] + Number(b.dataset.d)));
+          draw();
+        }));
+        m.querySelector('[data-ok]').onclick = () => { app.session.act({ type: 'discard', resources: { ...sel } }); close(); };
+      };
+      draw();
+    },
+  });
+}
+
+function showSteal() {
+  const v = app.view;
+  const targets = stealTargets(v, me());
+  openModal(`<h2>Choose a player to rob</h2><p>You will take one random card from them.</p>
+    <div class="steal-list">${targets.map((t) => {
+      const p = v.players[t];
+      return `<div class="steal-opt" data-t="${t}">${avatarHTML(p.avatar, p.color, 64)}<b>${esc(p.name)}</b><span>🂠 ${p.handCount} cards</span></div>`;
+    }).join('')}</div>`, {
+    key: 'steal',
+    dismissable: false,
+    onMount: (m, close) => m.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { close(); app.session.act({ type: 'steal', target: Number(b.dataset.t) }); })),
+  });
+}
+
+// ----- emotes --------------------------------------------------------------------
+function onEmote(msg) {
+  audio.play('emote');
+  const el = ui.querySelector(`.pcard[data-seat="${msg.seat}"]`);
+  if (el) {
+    el.querySelectorAll('.bubble').forEach((b) => b.remove());
+    const b = document.createElement('div');
+    b.className = `bubble ${msg.emote.length > 3 ? 'text' : ''}`;
+    b.dataset.seat = msg.seat;
+    b.textContent = msg.emote;
+    el.appendChild(b);
+    setTimeout(() => b.remove(), 3200);
+  }
+  // in lobby, show in chat
+  if (app.screen === 'lobby') {
+    const seat = app.session.lobby.seats[msg.seat];
+    onChat({ seat: msg.seat, name: seat?.profile.name || '?', text: msg.emote });
+  }
+}
+
+// ----- winner ----------------------------------------------------------------------
+function showWinner(view) {
+  audio.play('win');
+  confetti();
+  closeKeyedModal('trade');
+  const w = view.players[view.winner];
+  const rows = view.players.map((p, i) => ({ p, i, vp: totalVP(view, i) })).sort((a, b) => b.vp - a.vp);
+  const s = app.session;
+  openModal(`
+    <div class="winner">
+      <div class="crown">👑</div>
+      ${avatarHTML(w.avatar, w.color, 120)}
+      <h2 style="font-size:34px">${esc(w.name)} wins!</h2>
+      <table class="scores">${rows.map(({ p, i, vp }) => `
+        <tr><td>${avatarHTML(p.avatar, p.color, 34)}</td><td><b>${esc(p.name)}</b></td><td>${vp} VP</td>
+        <td style="font-size:12px">${view.longestRoad === i ? '🛤️ ' : ''}${view.largestArmy === i ? '🛡️ ' : ''}${(p.dev || []).filter((d) => d.type === 'vp').length ? `🏛️×${p.dev.filter((d) => d.type === 'vp').length}` : ''}</td></tr>`).join('')}
+      </table>
+      <div class="actions" style="justify-content:center">
+        <button class="btn secondary" data-close>View board</button>
+        ${s?.isHost ? '<button class="btn" data-again>Play again</button>' : ''}
+        <button class="btn secondary" data-menu>Main menu</button>
+      </div>
+    </div>`, {
+    key: 'winner',
+    onMount: (m, close) => {
+      m.querySelector('[data-menu]').onclick = () => { close(); leaveSession(false); };
+      m.querySelector('[data-again]')?.addEventListener('click', () => { close(); rematch(); });
+    },
+  });
+}
+
+function rematch() {
+  const s = app.session;
+  if (!s?.isHost) return;
+  clearTimeout(s.botTimer);
+  s.botTimer = null;
+  s.state = null;
+  s.view = null;
+  s.lobby.started = false;
+  s.lobby.seats = s.lobby.seats.filter((seat) => seat.kind === 'bot' || seat.connected);
+  s.rerollMap();
+  if (s.online === false) {
+    app.view = null;
+    s.start();
+  }
+}
+
+function confetti() {
+  const colors = ['#ffd978', '#d8433a', '#3a7bd8', '#2fae6b', '#8a55d6', '#f08c1e'];
+  for (let i = 0; i < 120; i++) {
+    const c = document.createElement('div');
+    c.className = 'confetti';
+    c.style.left = Math.random() * 100 + 'vw';
+    c.style.background = colors[i % colors.length];
+    c.style.animationDuration = 2.5 + Math.random() * 2.5 + 's';
+    c.style.animationDelay = Math.random() * 0.8 + 's';
+    c.style.borderRadius = Math.random() > 0.5 ? '50%' : '2px';
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 6000);
+  }
+}
+
+// ----- keyboard ----------------------------------------------------------------------
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'F11') { e.preventDefault(); toggleFullscreen(); return; }
+  if (app.screen !== 'game' || !app.view) return;
+  const k = e.key.toLowerCase();
+  if (k === 'escape') {
+    if (app.buildMode) {
+      app.buildMode = null;
+      updateActions();
+      updateBoardMode();
+      updateHint();
+    }
+    return;
+  }
+  if (modalRoot.children.length) return;
+  if (k === 'r') doAction('roll');
+  else if (k === 'e') doAction('end');
+  else if (k === 't') doAction('trade');
+  else if (k === '1') doAction('road');
+  else if (k === '2') doAction('settlement');
+  else if (k === '3') doAction('city');
+  else if (k === '4') doAction('dev');
+  else if (k === 'enter') {
+    app.sideTab = 'chat';
+    app.unread = 0;
+    renderTabs();
+    ui.querySelector('[data-log]')?.classList.add('hidden');
+    ui.querySelector('[data-chatwrap]')?.classList.remove('hidden');
+    ui.querySelector('[data-chat] input')?.focus();
+    e.preventDefault();
+  }
+});
+
+window.addEventListener('beforeunload', () => {
+  try { app.session?.leave(); } catch {}
+  try { app.directory?.stop(); } catch {}
+});
+
+applyQuality();
+showTitle();

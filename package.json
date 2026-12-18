@@ -1,0 +1,62 @@
+{
+  "name": "freehold",
+  "productName": "FREEHOLD",
+  "version": "1.0.0",
+  "description": "FREEHOLD - a peer-to-peer hex island trading and building game",
+  "author": "FREEHOLD",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/main/main.cjs",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "node scripts/build.mjs",
+    "icon": "node scripts/make-icon.mjs",
+    "start": "node scripts/build.mjs && electron .",
+    "dist": "node scripts/build.mjs && electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0",
+    "trystero": "^0.27.0"
+  },
+  "build": {
+    "appId": "com.freehold.game",
+    "productName": "FREEHOLD",
+    "copyright": "FREEHOLD",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/index.html",
+      "dist/app.js",
+      "dist/styles.css",
+      "src/main/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FREEHOLD",
+      "uninstallDisplayName": "FREEHOLD",
+      "runAfterFinish": true,
+      "artifactName": "FREEHOLD-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "FREEHOLD-Portable-${version}.exe"
+    }
+  }
+}

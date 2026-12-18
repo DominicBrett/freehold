@@ -1,0 +1,22 @@
+// Bundles the renderer into dist/ with esbuild.
+import { build } from 'esbuild';
+import { mkdirSync, copyFileSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const dist = join(root, 'dist');
+mkdirSync(dist, { recursive: true });
+
+await build({
+  entryPoints: [join(root, 'src/renderer/app.js')],
+  bundle: true,
+  format: 'esm',
+  target: 'chrome120',
+  minify: process.argv.includes('--dev') ? false : true,
+  sourcemap: process.argv.includes('--dev'),
+  outfile: join(dist, 'app.js'),
+  logLevel: 'info',
+});
+for (const f of ['index.html', 'styles.css']) copyFileSync(join(root, 'src/renderer', f), join(dist, f));
+console.log('Renderer built to dist/');
