@@ -1,0 +1,40 @@
+{
+  "name": "Trading: re-offers, changed answers, cancelling, end of turn, and answering while the raider moves",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "dev": { "1": ["knight"] },
+    "hands": { "0": { "timber": 3, "wool": 2 }, "1": { "ore": 2, "grain": 1 }, "2": { "ore": 1 } },
+    "play": { "current": 0, "sub": "main", "turn": 3 }
+  },
+  "steps": [
+    { "act": { "type": "offerTrade", "give": { "timber": 1 }, "want": { "ore": 1 } } },
+    { "act": { "type": "respondTrade", "id": 1, "accept": true }, "fails": "you made this offer" },
+    { "player": 1, "act": { "type": "respondTrade", "id": 1, "accept": true } },
+    { "player": 1, "act": { "type": "respondTrade", "id": 1, "accept": false }, "note": "answers can change" },
+    { "player": 2, "act": { "type": "respondTrade", "id": 1, "accept": true } },
+    { "expect": { "trade.responses": { "$eq": { "1": "decline", "2": "accept" } } } },
+    { "act": { "type": "confirmTrade", "id": 1, "with": 1 }, "fails": "has not accepted" },
+    { "act": { "type": "offerTrade", "give": { "timber": 2 }, "want": { "ore": 1 } }, "note": "a new offer replaces the old one" },
+    { "expect": { "trade.id": 2, "trade.responses": { "$eq": {} } } },
+    { "player": 2, "act": { "type": "respondTrade", "id": 1, "accept": true }, "fails": "no longer open" },
+    { "player": 2, "act": { "type": "respondTrade", "id": 2, "accept": true } },
+    { "act": "cancelTrade" },
+    { "expect": { "trade": null, "players.0.hand.timber": 3 } },
+    { "act": { "type": "confirmTrade", "id": 2, "with": 2 }, "fails": "no longer open" },
+    { "act": { "type": "offerTrade", "give": { "wool": 1 }, "want": { "grain": 1 } } },
+    { "player": 1, "act": { "type": "respondTrade", "id": 3, "accept": true } },
+    { "act": "endTurn" },
+    { "expect": { "trade": null, "current": 1 }, "note": "open offers end with the turn" },
+    { "player": 1, "act": { "type": "respondTrade", "id": 3, "accept": true }, "fails": "no longer open" },
+    { "act": { "type": "offerTrade", "give": { "ore": 1 }, "want": { "timber": 1 } }, "fails": "cannot do that right now", "note": "not before rolling" },
+    { "act": "roll", "dice": 2 },
+    { "act": { "type": "offerTrade", "give": { "ore": 1 }, "want": { "timber": 1 } } },
+    { "act": { "type": "playDev", "card": "knight" } },
+    { "player": 0, "act": { "type": "respondTrade", "id": 4, "accept": true }, "note": "others may answer while the raider moves" },
+    { "act": { "type": "confirmTrade", "id": 4, "with": 0 }, "fails": "cannot do that right now" },
+    { "act": { "type": "moveRaider", "hex": 4 } },
+    { "act": { "type": "confirmTrade", "id": 4, "with": 0 } },
+    { "expect": { "players.0.hand": { "timber": 2, "ore": 1 }, "players.1.hand": { "timber": 1, "ore": 1 } } },
+    { "act": { "type": "bankTrade", "give": "ore", "get": "wool" }, "fails": "You need 4 Ore", "note": "no harbor: 4:1" }
+  ]
+}

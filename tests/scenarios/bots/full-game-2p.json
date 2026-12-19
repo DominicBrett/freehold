@@ -1,0 +1,9 @@
+{
+  "name": "Bots: a full two-player game ends with a legal winner",
+  "game": { "players": 2, "seed": 8 },
+  "setup": { "autoSetup": true },
+  "steps": [
+    { "bots": true },
+    { "expect": { "phase": "ended", "winner": { "$in": [0, 1] }, "vp": { "$contains": { "$gte": 10 } } } }
+  ]
+}

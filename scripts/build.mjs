@@ -1,6 +1,6 @@
 // Bundles the renderer into dist/ with esbuild.
 import { build } from 'esbuild';
-import { mkdirSync, copyFileSync } from 'fs';
+import { mkdirSync, copyFileSync, cpSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -19,4 +19,5 @@ await build({
   logLevel: 'info',
 });
 for (const f of ['index.html', 'styles.css']) copyFileSync(join(root, 'src/renderer', f), join(dist, f));
+cpSync(join(root, 'src/renderer/art'), join(dist, 'art'), { recursive: true });
 console.log('Renderer built to dist/');

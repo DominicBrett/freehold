@@ -1,0 +1,16 @@
+{
+  "name": "Winning: the third knight's Mightiest Guard ends the game before the raider moves",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "pieces": { "0": { "cities": [5, 53, 22], "settlements": [35, 40] } },
+    "knights": { "0": 2 },
+    "dev": { "0": ["knight"] },
+    "play": { "current": 0, "sub": "roll", "turn": 9 }
+  },
+  "steps": [
+    { "expect": { "vp.0": 8, "largestArmy": null } },
+    { "act": { "type": "playDev", "card": "knight" } },
+    { "expect": { "phase": "ended", "winner": 0, "largestArmy": 0, "vp.0": 10 } },
+    { "act": { "type": "moveRaider", "hex": 4 }, "fails": "game is over" }
+  ]
+}

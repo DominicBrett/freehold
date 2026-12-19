@@ -1,0 +1,29 @@
+{
+  "name": "Building: distance rule, road connection and opponent blocking in the play phase",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "0": { "settlements": [29], "roads": [[29, 32], [32, 41]] },
+      "1": { "settlements": [42], "roads": [[42, 47]] }
+    },
+    "hands": { "0": { "timber": 3, "clay": 3, "wool": 1, "grain": 1 } },
+    "play": { "current": 0, "sub": "main", "turn": 4 }
+  },
+  "steps": [
+    { "act": { "type": "placeSettlement", "vertex": 41 }, "fails": "cannot settle there", "note": "next to p1's settlement at 42" },
+    { "act": { "type": "placeSettlement", "vertex": 32 }, "fails": "cannot settle there", "note": "next to p0's own settlement at 29" },
+    { "act": { "type": "placeSettlement", "vertex": 51 }, "fails": "cannot settle there", "note": "no road of p0 reaches it" },
+    { "act": { "type": "placeSettlement", "vertex": 47 }, "fails": "cannot settle there", "note": "only p1's road reaches it" },
+    { "act": { "type": "placeRoad", "edge": [41, 42] }, "note": "a road may run up to an opponent's settlement" },
+    { "act": { "type": "placeRoad", "edge": [42, 38] }, "fails": "cannot build a road there", "note": "but not continue through it" },
+    { "act": { "type": "placeRoad", "edge": [50, 51] }, "fails": "cannot build a road there", "note": "not connected" },
+    { "act": { "type": "placeRoad", "edge": [29, 32] }, "fails": "cannot build a road there", "note": "already built" },
+    { "act": { "type": "placeRoad", "edge": [41, 44] } },
+    { "legal": { "includes": [{ "type": "placeSettlement", "vertex": 44 }], "excludes": [{ "type": "placeSettlement", "vertex": 41 }] } },
+    { "act": { "type": "placeSettlement", "vertex": 44 } },
+    { "expect": { "players.0.settlements": [29, 44], "players.0.piecesLeft": { "settlement": 3, "road": 11 }, "players.0.cards": 0, "vp.0": 2 } },
+    { "act": { "type": "placeRoad", "edge": [44, 43] }, "fails": "not enough resources" },
+    { "act": { "type": "placeCity", "vertex": 42 }, "fails": "only upgrade your own settlement" },
+    { "act": { "type": "placeCity", "vertex": 30 }, "fails": "only upgrade your own settlement", "note": "empty vertex" }
+  ]
+}

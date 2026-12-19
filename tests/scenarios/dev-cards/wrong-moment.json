@@ -1,0 +1,23 @@
+{
+  "name": "Development cards cannot be played off-turn or during discards, raider moves or steals",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": { "1": { "settlements": [29] }, "2": { "settlements": [42] } },
+    "dev": { "0": ["knight", "monopoly"], "1": ["knight"] },
+    "hands": { "1": { "timber": 5, "clay": 4 }, "2": { "ore": 1 } },
+    "play": { "current": 0, "sub": "roll", "turn": 5 }
+  },
+  "steps": [
+    { "player": 1, "act": { "type": "playDev", "card": "knight" }, "fails": "not your turn" },
+    { "act": "roll", "dice": 7 },
+    { "act": { "type": "playDev", "card": "knight" }, "fails": "cannot do that right now" },
+    { "player": 1, "act": { "type": "discard", "resources": { "timber": 4 } } },
+    { "act": { "type": "playDev", "card": "monopoly", "resource": "ore" }, "fails": "cannot do that right now" },
+    { "act": { "type": "moveRaider", "hex": 13 } },
+    { "expect": { "sub": "steal" } },
+    { "act": { "type": "playDev", "card": "knight" }, "fails": "cannot do that right now" },
+    { "act": { "type": "steal", "target": 2 }, "steal": "ore" },
+    { "act": { "type": "playDev", "card": "monopoly", "resource": "clay" } },
+    { "expect": { "players.0.hand": { "ore": 1, "clay": 4 }, "players.1.cards": 1 } }
+  ]
+}

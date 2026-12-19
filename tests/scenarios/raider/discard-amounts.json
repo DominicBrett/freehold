@@ -1,0 +1,28 @@
+{
+  "name": "Raider: who discards on a 7 and how many (half, rounded down, above 7 cards)",
+  "game": { "players": 4, "seed": 1 },
+  "setup": {
+    "hands": {
+      "0": { "timber": 4, "clay": 4 },
+      "1": { "wool": 5, "grain": 4 },
+      "2": { "ore": 10, "grain": 5 },
+      "3": { "timber": 3, "clay": 2, "wool": 2 }
+    },
+    "play": { "current": 0, "sub": "roll", "turn": 9 }
+  },
+  "steps": [
+    { "act": "roll", "dice": [1, 6] },
+    { "expect": { "sub": "discard", "discards": { "$eq": { "0": 4, "1": 4, "2": 7 } } }, "note": "8 -> 4, 9 -> 4, 15 -> 7, 7 -> none" },
+    { "act": "endTurn", "fails": "cannot do that right now" },
+    { "act": "buyDev", "fails": "cannot do that right now" },
+    { "player": 3, "act": { "type": "discard", "resources": { "timber": 1 } }, "fails": "do not need to discard" },
+    { "player": 2, "act": { "type": "discard", "resources": { "ore": 2, "grain": 6 } }, "fails": "exactly 7" },
+    { "player": 2, "act": { "type": "discard", "resources": { "grain": 7 } }, "fails": "do not have those cards" },
+    { "player": 2, "act": { "type": "discard", "resources": { "ore": 6, "grain": 1 } } },
+    { "player": 2, "act": { "type": "discard", "resources": { "ore": 1 } }, "fails": "do not need to discard", "note": "only once" },
+    { "player": 1, "act": { "type": "discard", "resources": { "wool": 4 } } },
+    { "expect": { "sub": "discard", "discards": { "$eq": { "0": 4 } } } },
+    { "act": { "type": "discard", "resources": { "timber": 2, "clay": 2 } } },
+    { "expect": { "sub": "moveRaider", "cards": [4, 5, 8, 7], "bank": { "ore": 15, "wool": 16, "grain": 11 } } }
+  ]
+}

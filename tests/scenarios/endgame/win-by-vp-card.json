@@ -1,0 +1,16 @@
+{
+  "name": "Winning: buying the tenth point as a victory point card ends the game at once",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "pieces": { "0": { "cities": [5, 53, 22], "settlements": [35, 40, 16] } },
+    "deckTop": ["library"],
+    "hands": { "0": { "wool": 1, "grain": 1, "ore": 1 } },
+    "play": { "current": 0, "sub": "main", "turn": 11 }
+  },
+  "steps": [
+    { "expect": { "vp.0": 9 } },
+    { "act": "buyDev" },
+    { "expect": { "phase": "ended", "winner": 0, "vp.0": 10, "players.0.publicVP": 9, "eventTypes": ["buyDev", "win"] } },
+    { "act": { "type": "playDev", "card": "library" }, "fails": "game is over" }
+  ]
+}

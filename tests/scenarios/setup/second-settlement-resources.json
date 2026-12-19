@@ -1,0 +1,19 @@
+{
+  "name": "Setup: the second settlement collects one card per bordering resource hex (desert gives none)",
+  "game": { "players": 2, "seed": 1 },
+  "steps": [
+    { "act": { "type": "placeSettlement", "vertex": 31 }, "note": "first settlement: desert, forest 8, hills 4 - collects nothing" },
+    { "expect": { "players.0.cards": 0 } },
+    { "act": { "type": "placeRoad", "edge": [31, 34] } },
+    { "act": { "type": "placeSettlement", "vertex": 5 } },
+    { "act": { "type": "placeRoad", "edge": [5, 0] } },
+    { "act": { "type": "placeSettlement", "vertex": 15 }, "note": "forest 8, fields 11, fields 12" },
+    { "expect": { "players.1.hand": { "timber": 1, "grain": 2 }, "eventTypes": ["build", "produce"] } },
+    { "act": { "type": "placeRoad", "edge": [15, 25] } },
+    { "act": { "type": "placeSettlement", "vertex": 32 }, "fails": "cannot settle there", "note": "adjacent to vertex 31" },
+    { "act": { "type": "placeSettlement", "vertex": 29 }, "note": "desert, fields 12, pasture 6" },
+    { "expect": { "players.0.hand": { "grain": 1, "wool": 1 }, "players.0.cards": 2 } },
+    { "act": { "type": "placeRoad", "edge": [29, 30] } },
+    { "expect": { "phase": "play", "current": 0 } }
+  ]
+}

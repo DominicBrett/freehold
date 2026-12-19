@@ -1,0 +1,23 @@
+{
+  "name": "Bank shortage: nobody collects when several players are owed more than the bank holds",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": { "0": { "cities": [30] }, "1": { "settlements": [39] } },
+    "bank": { "grain": 2 },
+    "play": { "current": 0, "sub": "roll", "turn": 2 }
+  },
+  "steps": [
+    { "expect": { "bank.grain": 2, "players.2.hand.grain": 17 } },
+    { "act": "roll", "dice": 10, "note": "fields 10 (#12) owes p0 2 and p1 1 grain" },
+    { "expect": { "players.0.hand.grain": 0, "players.1.hand.grain": 0, "bank.grain": 2, "log": { "$contains": { "$match": "short on grain" } } } },
+    { "act": "endTurn" },
+    { "set": { "bank": { "grain": 1 } } },
+    { "act": "roll", "dice": 2 },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 2 },
+    { "act": "endTurn" },
+    { "set": { "raw": { "buildings": { "30": { "owner": 0, "type": "city" } } } } },
+    { "act": "roll", "dice": 10, "note": "a single recipient takes what is left" },
+    { "expect": { "players.0.hand.grain": 1, "bank.grain": 0 } }
+  ]
+}

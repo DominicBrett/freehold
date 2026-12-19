@@ -1,0 +1,25 @@
+{
+  "name": "Raider: a knight played before rolling, choosing between two victims, returns to the roll",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": { "1": { "settlements": [29] }, "2": { "settlements": [42] } },
+    "dev": { "0": ["knight", "knight"] },
+    "hands": { "1": { "grain": 2, "ore": 1 }, "2": { "wool": 2 } },
+    "play": { "current": 0, "sub": "roll", "turn": 6 }
+  },
+  "steps": [
+    { "act": { "type": "playDev", "card": "knight" } },
+    { "act": { "type": "moveRaider", "hex": 13 } },
+    { "expect": { "sub": "steal" } },
+    { "legal": { "types": ["steal"], "includes": [{ "target": 1 }, { "target": 2 }], "count": 2 } },
+    { "act": { "type": "steal", "target": 0 }, "fails": "cannot steal from that player" },
+    { "act": { "type": "steal", "target": 1 }, "steal": "ore" },
+    { "expect": { "sub": "roll", "players.0.hand": { "ore": 1 }, "players.1.hand": { "grain": 2, "ore": 0 }, "players.0.knights": 1 } },
+    { "act": { "type": "playDev", "card": "knight" }, "fails": "already played" },
+    { "act": "roll", "dice": 7 },
+    { "expect": { "sub": "moveRaider" } },
+    { "act": { "type": "moveRaider", "hex": 13 }, "fails": "different tile" },
+    { "act": { "type": "moveRaider", "hex": 9 }, "steal": "grain", "note": "the desert borders p1 at vertex 29" },
+    { "expect": { "sub": "main", "players.0.hand": { "ore": 1, "grain": 1 }, "players.0.knights": 1 } }
+  ]
+}

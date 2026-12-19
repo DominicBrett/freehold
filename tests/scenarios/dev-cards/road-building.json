@@ -1,0 +1,29 @@
+{
+  "name": "Road Building: two free roads, or end early",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "0": { "settlements": [29], "roads": [[29, 32]] },
+      "1": { "settlements": ["0:N"], "roads": [["0:N", "0:NW"]] }
+    },
+    "dev": { "0": ["roadBuilding"], "1": ["roadBuilding"] },
+    "play": { "current": 0, "sub": "main", "turn": 3 }
+  },
+  "steps": [
+    { "act": { "type": "playDev", "card": "roadBuilding" } },
+    { "expect": { "sub": "roadBuilding", "freeRoads": 2 } },
+    { "act": "endTurn", "fails": "cannot do that right now" },
+    { "act": { "type": "placeRoad", "edge": [41, 42] }, "fails": "cannot build a road there", "note": "not connected" },
+    { "act": { "type": "placeRoad", "edge": [32, 41] } },
+    { "expect": { "freeRoads": 1, "players.0.piecesLeft.road": 13 } },
+    { "act": { "type": "placeRoad", "edge": [41, 42] } },
+    { "expect": { "sub": "main", "freeRoads": 0, "players.0.piecesLeft.road": 12, "players.0.cards": 0 } },
+    { "act": { "type": "placeRoad", "edge": [42, 38] }, "fails": "not enough resources" },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 2 },
+    { "act": { "type": "playDev", "card": "roadBuilding" } },
+    { "act": { "type": "placeRoad", "edge": ["0:NW", "0:SW"] } },
+    { "act": "endRoadBuilding" },
+    { "expect": { "sub": "main", "freeRoads": 0, "players.1.piecesLeft.road": 13 } }
+  ]
+}

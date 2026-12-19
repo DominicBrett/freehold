@@ -1,0 +1,31 @@
+{
+  "name": "Mightiest Guard: 3 knights to claim, a tie does not take it",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "pieces": { "0": { "settlements": ["0:N"] }, "1": { "settlements": ["18:S"] } },
+    "knights": { "0": 2, "1": 2 },
+    "dev": { "0": ["knight", "knight"], "1": ["knight", "knight"] },
+    "hands": { "0": { "wool": 1, "grain": 1, "ore": 1 } },
+    "play": { "current": 0, "sub": "roll", "turn": 5 }
+  },
+  "steps": [
+    { "expect": { "largestArmy": null } },
+    { "act": { "type": "playDev", "card": "knight" }, "note": "knights may be played before rolling" },
+    { "expect": { "sub": "moveRaider", "largestArmy": 0, "players.0.knights": 3, "vp.0": 3 } },
+    { "act": { "type": "moveRaider", "hex": 4 } },
+    { "expect": { "sub": "roll", "raider": 4 } },
+    { "act": { "type": "playDev", "card": "knight" }, "fails": "already played" },
+    { "act": "roll", "dice": 2 },
+    { "act": "endTurn" },
+    { "act": { "type": "playDev", "card": "knight" } },
+    { "act": { "type": "moveRaider", "hex": 0 }, "steal": "ore", "note": "one victim, so the steal is automatic" },
+    { "expect": { "players.1.knights": 3, "largestArmy": 0, "players.1.hand.ore": 1, "players.0.cards": 2 } },
+    { "act": "roll", "dice": 2 },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 2 },
+    { "act": "endTurn" },
+    { "act": { "type": "playDev", "card": "knight" } },
+    { "act": { "type": "moveRaider", "hex": 4 } },
+    { "expect": { "largestArmy": 1, "vp": [1, 3] } }
+  ]
+}

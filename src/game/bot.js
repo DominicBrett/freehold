@@ -148,7 +148,7 @@ function leader(state, p) {
   return best;
 }
 
-function chooseRaiderHex(state, p) {
+function chooseRaiderHex(state, p, rand = Math.random) {
   const lead = leader(state, p);
   const options = GEO.hexes.map((h) => h.id).filter((id) => id !== state.raider);
   return bestBy(options, (hid) => {
@@ -161,7 +161,7 @@ function chooseRaiderHex(state, p) {
       if (b.owner === p) s -= 10 * mult;
       else s += pips(tile.number) * mult * (b.owner === lead ? 1.6 : 1) + (handTotal(state.players[b.owner].hand) > 0 ? 1 : 0);
     }
-    return s + Math.random() * 0.1;
+    return s + rand() * 0.1;
   });
 }
 
@@ -188,8 +188,13 @@ function tradeToward(state, p, cost) {
   return null;
 }
 
-/** Decide the next action for player p, or null if p has nothing to do. */
+/**
+ * Decide the next action for player p, or null if p has nothing to do.
+ * memo is per-seat scratch space kept between calls. Optional memo.rng and
+ * memo.now replace Math.random and Date.now so simulations can be reproduced.
+ */
 export function botAction(state, p, memo = {}) {
+  const rand = memo.rng || Math.random;
   if (state.phase === 'ended') return null;
   const me = state.players[p];
   const hand = me.hand;
@@ -210,7 +215,7 @@ export function botAction(state, p, memo = {}) {
   switch (state.sub) {
     case 'setupSettlement': {
       const spots = validSettlementSpots(state, p, true);
-      return { type: 'placeSettlement', vertex: bestBy(spots, (v) => vertexValue(state, v, p) + Math.random() * 0.2) };
+      return { type: 'placeSettlement', vertex: bestBy(spots, (v) => vertexValue(state, v, p) + rand() * 0.2) };
     }
     case 'setupRoad': {
       const sv = state.lastSetupVertex;
@@ -222,7 +227,7 @@ export function botAction(state, p, memo = {}) {
           const other = e.a === sv ? e.b : e.a;
           let s = 0;
           for (const n of GEO.vertices[other].neighbors) if (n !== sv && vertexFree(state, n)) s = Math.max(s, vertexValue(state, n, p));
-          return s + Math.random() * 0.1;
+          return s + rand() * 0.1;
         }),
       };
     }
@@ -234,7 +239,7 @@ export function botAction(state, p, memo = {}) {
       return { type: 'roll' };
     }
     case 'moveRaider':
-      return { type: 'moveRaider', hex: chooseRaiderHex(state, p) };
+      return { type: 'moveRaider', hex: chooseRaiderHex(state, p, rand) };
     case 'steal': {
       const targets = stealTargets(state, p);
       return { type: 'steal', target: bestBy(targets, (t) => totalVP(state, t) * 3 + handTotal(state.players[t].hand)) };
@@ -257,11 +262,15 @@ function mainAction(state, p, memo) {
   const left = piecesLeft(state, p);
 
   if (state.trade && state.trade.from === p) {
-    const acc = Object.entries(state.trade.responses).find(([, r]) => r === 'accept');
-    if (acc) return { type: 'confirmTrade', id: state.trade.id, with: Number(acc[0]) };
+    const t = state.trade;
+    // Hands may have changed since the offer (e.g. a human bank-traded and then dropped out).
+    if (!afford(hand, t.give)) return { type: 'cancelTrade' };
+    const acc = Object.entries(t.responses).find(([o, r]) => r === 'accept' && afford(state.players[o].hand, t.want));
+    if (acc) return { type: 'confirmTrade', id: t.id, with: Number(acc[0]) };
+    if (Object.values(t.responses).includes('accept')) return { type: 'cancelTrade' };
     const others = state.players.length - 1;
     const answered = Object.keys(state.trade.responses).length;
-    if (answered < others && Date.now() - (memo.offerTime || 0) < 9000) return null; // wait for humans
+    if (answered < others && (memo.now || Date.now)() - (memo.offerTime || 0) < 9000) return null; // wait for humans
     return { type: 'cancelTrade' };
   }
 
@@ -336,7 +345,7 @@ function mainAction(state, p, memo) {
     const offer = simpleOffer(state, p, targets[0]);
     if (offer) {
       memo.offeredTurn = state.turnNumber;
-      memo.offerTime = Date.now();
+      memo.offerTime = (memo.now || Date.now)();
       return offer;
     }
   }

@@ -1,15 +1,16 @@
 // FREEHOLD — application controller (menus, lobby, in-game HUD).
 import { BoardView, colorHex } from '../render/scene.js';
-import { generateMap, GEO } from '../game/board.js';
+import { GEO } from '../game/board.js';
 import {
-  RESOURCES, RESOURCE_INFO, COSTS, DEV_INFO, DEV_KINDS, PLAYER_COLORS, handTotal, isVPCard,
+  RESOURCES, RESOURCE_INFO, TERRAIN, COSTS, DEV_INFO, DEV_KINDS, PLAYER_COLORS, handTotal, isVPCard,
 } from '../game/constants.js';
 import {
   validSettlementSpots, validRoadSpots, validCitySpots, validRaiderHexes, stealTargets,
   tradeRatios, playableDev, piecesLeft, publicVP, totalVP, describeSub,
 } from '../game/rules.js';
 import { Directory, HostSession, ClientSession } from '../net/session.js';
-import { avatarSVG, AVATARS, AVATAR_COUNT } from '../ui/avatars.js';
+import { icon, crest, tilePosition } from '../ui/icons.js';
+import { portrait, AVATARS, AVATAR_COUNT } from '../ui/avatars.js';
 import { audio } from '../audio/audio.js';
 import { devCardHTML } from '../ui/cards.js';
 
@@ -43,7 +44,7 @@ function saveProfile(p) {
 }
 
 function avatarHTML(avatar, color, size = 48, extraClass = '') {
-  return `<div class="av ${extraClass}" style="width:${size}px;height:${size}px">${avatarSVG(avatar, colorHex(color))}</div>`;
+  return `<div class="av ${extraClass}" style="width:${size}px;height:${size}px;--team:${colorHex(color)}">${portrait(avatar)}</div>`;
 }
 
 function toast(text, { big = false, err = false, life = 2.6 } = {}) {
@@ -62,13 +63,14 @@ function openModal(html, { onMount, dismissable = true, cls = 'parchment', wide 
   if (key) wrap.dataset.key = key;
   const close = () => {
     wrap.remove();
-    if (app.modalClosers) app.modalClosers.delete(close);
+
   };
   if (dismissable) {
+    wrap.dismiss = close;
     wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) close(); });
   }
   modalRoot.appendChild(wrap);
-  (app.modalClosers ||= new Set()).add(close);
+
   wrap.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { audio.play('click'); close(); }));
   onMount && onMount(wrap.querySelector('.modal'), close);
   return close;
@@ -85,6 +87,7 @@ function closeAllModals() {
 function confirmModal(title, text, okLabel = 'OK', danger = false) {
   return new Promise((resolve) => {
     openModal(`<h2>${title}</h2><p>${text}</p><div class="actions"><button class="btn secondary" data-no>Cancel</button><button class="btn ${danger ? 'danger' : ''}" data-yes>${okLabel}</button></div>`, {
+      dismissable: false,
       onMount: (m, close) => {
         m.querySelector('[data-no]').onclick = () => { close(); resolve(false); };
         m.querySelector('[data-yes]').onclick = () => { close(); resolve(true); };
@@ -93,11 +96,11 @@ function confirmModal(title, text, okLabel = 'OK', danger = false) {
   });
 }
 
-const resIcon = (r) => `<span class="emoji">${RESOURCE_INFO[r].icon}</span>`;
-const costHTML = (cost) => Object.entries(cost).map(([r, n]) => RESOURCE_INFO[r].icon.repeat(n)).join('');
+const resIcon = (r) => `<span class="goods" role="img" title="${RESOURCE_INFO[r]?.name || 'Development card'}" style="background-position:${tilePosition(r === 'dev' ? 5 : RESOURCES.indexOf(r))}"></span>`;
+const costHTML = (cost) => Object.entries(cost).map(([r, n]) => resIcon(r).repeat(n)).join('');
 
 function handToHTML(h) {
-  const parts = RESOURCES.filter((r) => h[r] > 0).map((r) => `${h[r]}×${RESOURCE_INFO[r].icon}`);
+  const parts = RESOURCES.filter((r) => h[r] > 0).map((r) => `${h[r]}×${resIcon(r)}`);
   return parts.join(' ') || '—';
 }
 
@@ -114,14 +117,14 @@ const app = {
   sideTab: 'log',
   unread: 0,
   lastSeq: -1,
-  lastLogLen: 0,
+
   myTurnNotified: -1,
 };
 window.__freehold = app; // for debugging
 
 const canvas = $('#board');
 const board = new BoardView(canvas);
-board.setBoard(generateMap());
+try { board.traders.citiesOnly = localStorage.getItem('freehold.traffic') === 'cities'; } catch {}
 board.setAutoRotate(true);
 app.board = board;
 app.audio = audio;
@@ -157,30 +160,28 @@ function formatLog(view, msg) {
 // --------------------------------------------------------------------------
 function showTitle() {
   app.screen = 'title';
+  board.running = false;
   closeAllModals();
   board.clearPieces();
   board.setMode(null);
-  board.setBoard(generateMap());
   board.setAutoRotate(true);
+  app.modeSig = null;
   ui.innerHTML = `
-    <div class="title-screen">
+    <main class="title-screen">
       <div class="logo">
+        <div class="seal">${crest}</div>
         <h1>FREEHOLD</h1>
-        <div class="tag">Settle the island · Trade with rivals · Build your legacy</div>
       </div>
-      <div class="menu">
-        <button class="btn big" data-act="online">🌐 Play Online</button>
-        <button class="btn big secondary" data-act="practice">🤖 Practice vs Bots</button>
-        <button class="btn secondary" data-act="rules">📖 How to Play</button>
-        <button class="btn secondary" data-act="settings">⚙️ Settings</button>
-        <button class="btn secondary" data-act="quit">🚪 Quit</button>
-      </div>
-    </div>
-    <div class="profile-chip panel" data-act="profile">
-      ${avatarHTML(app.profile.avatar, app.profile.color, 46)}
-      <div><div style="font-weight:700">${esc(app.profile.name)}</div><div class="muted" style="font-size:12px">${esc(AVATARS[app.profile.avatar].name)} · edit profile</div></div>
-    </div>
-    <div class="version">FREEHOLD v${VERSION} · peer-to-peer · no servers required</div>`;
+      <nav class="menu">
+        ${[['online','Play online'],['practice','Practice vs bots'],['rules','How to play'],['settings','Settings'],['quit','Quit game']].map(([id,label]) =>
+          `<button class="nav-item" data-act="${id}">${icon(id)}${label}${icon('arrow')}</button>`).join('')}
+      </nav>
+      <button class="profile-chip panel" data-act="profile" title="Edit profile">
+        ${avatarHTML(app.profile.avatar, app.profile.color, 46)}
+        <span>${esc(app.profile.name)}<small>${esc(AVATARS[app.profile.avatar].name)}</small></span>${icon('edit')}
+      </button>
+      <div class="version">FREEHOLD &nbsp; / &nbsp; v${VERSION}</div>
+    </main>`;
   ui.querySelector('[data-act="online"]').onclick = showOnline;
   ui.querySelector('[data-act="practice"]').onclick = showPracticeSetup;
   ui.querySelector('[data-act="rules"]').onclick = showRules;
@@ -193,7 +194,7 @@ function showTitle() {
 // Profile editor
 // --------------------------------------------------------------------------
 function showProfileEditor({ takenAvatars = [], takenColors = [], onSave } = {}) {
-  let p = { ...app.profile };
+  const p = { ...app.profile };
   openModal(`
     <h2>Your Settler</h2>
     <label class="field">Name</label>
@@ -207,7 +208,7 @@ function showProfileEditor({ takenAvatars = [], takenColors = [], onSave } = {})
       const draw = () => {
         m.querySelector('[data-avname]').textContent = AVATARS[p.avatar].name;
         m.querySelector('[data-avs]').innerHTML = AVATARS.map((a, i) =>
-          `<div class="opt ${i === p.avatar ? 'sel' : ''} ${takenAvatars.includes(i) && i !== app.profile.avatar ? 'taken' : ''}" data-i="${i}" title="${esc(a.name)}">${avatarSVG(i, colorHex(p.color))}</div>`).join('');
+          `<div class="opt ${i === p.avatar ? 'sel' : ''} ${takenAvatars.includes(i) && i !== app.profile.avatar ? 'taken' : ''}" data-i="${i}" title="${esc(a.name)}">${portrait(i)}</div>`).join('');
         m.querySelector('[data-cols]').innerHTML = PLAYER_COLORS.map((c) =>
           `<div class="sw ${c.id === p.color ? 'sel' : ''} ${takenColors.includes(c.id) && c.id !== app.profile.color ? 'taken' : ''}" data-c="${c.id}" title="${c.name}" style="background:${c.hex}"></div>`).join('');
         m.querySelectorAll('.opt').forEach((o) => (o.onclick = () => { p.avatar = Number(o.dataset.i); draw(); }));
@@ -239,7 +240,7 @@ function showSettings() {
     <h3 style="margin-top:14px">Audio</h3>
     ${['master', 'music', 'sfx'].map((k) => `
       <div class="slider-row">
-        <div>${{ master: '🔊 Master volume', music: '🎵 Music', sfx: '🔔 Sound effects' }[k]}</div>
+        <div>${{ master: 'Master volume', music: 'Music', sfx: 'Sound effects' }[k]}</div>
         <input type="range" min="0" max="100" value="${Math.round(s[k] * 100)}" data-vol="${k}">
         <div data-val="${k}">${Math.round(s[k] * 100)}</div>
         ${k === 'master' ? '<div></div>' : `<button class="toggle ${s[k + 'On'] ? 'on' : ''}" data-tog="${k}On" title="On/Off"></button>`}
@@ -247,9 +248,15 @@ function showSettings() {
     <h3 style="margin-top:14px">Graphics</h3>
     <div class="row" style="margin-top:8px">
       <label><input type="radio" name="q" value="high" ${quality === 'high' ? 'checked' : ''}> High (soft shadows)</label>
-      <label><input type="radio" name="q" value="low" ${quality === 'low' ? 'checked' : ''}> Performance</label>
+      <label><input type="radio" name="q" value="low" ${quality === 'low' ? 'checked' : ''}> Performance (no shadows)</label>
     </div>
-    <div class="row" style="margin-top:12px"><button class="btn secondary small" data-fs>⛶ Toggle fullscreen (F11)</button></div>
+    <h3 style="margin-top:14px" id="road-traffic">Road traffic</h3>
+    <div class="row" role="radiogroup" aria-labelledby="road-traffic" style="margin-top:8px">
+      <label><input type="radio" name="traffic" value="towns" ${board.traders.citiesOnly ? '' : 'checked'}> Settlements and cities</label>
+      <label><input type="radio" name="traffic" value="cities" ${board.traders.citiesOnly ? 'checked' : ''}> Upgraded cities only</label>
+    </div>
+    <p class="muted" style="margin-top:6px">Wagons and herders need an unbroken road between towns.</p>
+    <div class="row" style="margin-top:12px"><button class="btn secondary small" data-fs>${icon('focus')} Toggle fullscreen (F11)</button></div>
     <div class="actions"><button class="btn" data-close>Done</button></div>`, {
     onMount: (m) => {
       m.querySelectorAll('[data-vol]').forEach((inp) => {
@@ -271,6 +278,11 @@ function showSettings() {
         localStorage.setItem('freehold.quality', r.value);
         applyQuality();
       }));
+      m.querySelectorAll('input[name=traffic]').forEach((r) => (r.onchange = () => {
+        board.traders.citiesOnly = r.value === 'cities';
+        if (app.screen === 'game' && app.view) board.traders.sync(app.view);
+        try { localStorage.setItem('freehold.traffic', r.value); } catch {}
+      }));
       m.querySelector('[data-fs]').onclick = toggleFullscreen;
     },
   });
@@ -280,10 +292,9 @@ function applyQuality() {
   let q = 'high';
   try { q = localStorage.getItem('freehold.quality') || 'high'; } catch {}
   const high = q === 'high';
-  board.sun.shadow.radius = high ? 4 : 1;
+  board.renderer.shadowMap.enabled = high;
   board.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 2) : 1);
-  board.sun.shadow.mapSize.set(high ? 2048 : 1024, high ? 2048 : 1024);
-  if (board.sun.shadow.map) { board.sun.shadow.map.dispose(); board.sun.shadow.map = null; }
+
   board.scene.traverse((o) => {
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     mats.forEach((m) => (m.needsUpdate = true));
@@ -332,7 +343,7 @@ function showRules() {
       <ul><li><b>Grand Road</b>: the first player with a continuous road of 5 or more segments. Another player takes it only by building a longer one. An opponent's settlement placed on your road breaks it.</li>
       <li><b>Mightiest Guard</b>: the first player to play 3 Knights. Another player takes it only by playing more.</li></ul>
       <h3>Controls</h3>
-      <ul><li>Left-drag rotates, right-drag pans, and the mouse wheel zooms.</li>
+      <ul><li>Left-drag rotates, right-drag pans, and the mouse wheel zooms. Press <b>Home</b> to reset the camera or <b>H</b> to enjoy the scenery.</li>
       <li>Shortcuts: <b>R</b> roll · <b>1–4</b> build road, settlement, city, card · <b>T</b> trade · <b>E</b> end turn · <b>Esc</b> cancel.</li></ul>
     </div>
     <div class="actions"><button class="btn" data-close>Got it</button></div>`, { wide: true });
@@ -344,7 +355,7 @@ function showRules() {
 function showPracticeSetup() {
   openModal(`
     <h2>Practice vs Bots</h2>
-    <p class="muted" style="color:#6b5a44">Play offline against computer settlers.</p>
+    <p class="muted">Play offline against computer settlers.</p>
     <label class="field">Opponents</label>
     <div class="row" data-n>${[1, 2, 3].map((n) => `<button class="btn ${n === 3 ? '' : 'secondary'} small" data-v="${n}">${n} bot${n > 1 ? 's' : ''}</button>`).join('')}</div>
     <label class="field">Points to win</label>
@@ -384,6 +395,9 @@ function ensureDirectory() {
 
 function showOnline() {
   app.screen = 'online';
+  board.running = false;
+  board.setMode(null);
+  app.modeSig = null;
   const dir = ensureDirectory();
   board.setAutoRotate(true);
   ui.innerHTML = `
@@ -420,12 +434,12 @@ function showOnline() {
     ui.querySelector('[data-netstatus]').innerHTML = `<span class="net-dot ${peers ? 'on' : ''}"></span> ${peers ? `Online · ${peers} player${peers === 1 ? '' : 's'} browsing` : 'Searching for players…'}`;
     const el = ui.querySelector('[data-list]');
     if (!list.length) {
-      el.innerHTML = `<div class="empty"><div style="font-size:42px" class="emoji">🏝️</div><p>No open lobbies yet.<br>Host one and invite your friends with the lobby code!</p><p style="font-size:12px">Lobbies are discovered peer-to-peer. It can take a few seconds for them to appear.</p></div>`;
+      el.innerHTML = `<div class="empty"><div style="font-size:42px" class="emoji">${icon('online')}</div><p>No open lobbies yet.<br>Host one and invite your friends with the lobby code!</p><p style="font-size:12px">Lobbies are discovered peer-to-peer. It can take a few seconds for them to appear.</p></div>`;
       return;
     }
     el.innerHTML = list.map((l) => `
       <div class="lobby-item" data-id="${esc(l.id)}">
-        <div class="emoji" style="font-size:28px">${l.locked ? '🔒' : '🏝️'}</div>
+        <div class="emoji" style="font-size:28px">${icon('online')}</div>
         <div style="flex:1;min-width:0">
           <div class="name">${esc(l.name)}</div>
           <div class="meta">Host: ${esc(l.host)} · Code ${esc(l.id)}</div>
@@ -526,7 +540,7 @@ function attachSession(s) {
   app.session = s;
   app.view = null;
   app.lastSeq = -1;
-  app.lastLogLen = 0;
+
   app.buildMode = null;
   app.unread = 0;
   app.myTurnNotified = -1;
@@ -578,10 +592,13 @@ async function leaveSession(ask = true) {
 // --------------------------------------------------------------------------
 function showLobby() {
   app.screen = 'lobby';
+  board.running = true;
+  app.modeSig = null;
   closeAllModals();
   board.clearPieces();
   board.setMode(null);
   board.setAutoRotate(true);
+  board.focusOverview(false);
   const s = app.session;
   ui.innerHTML = `
     <div class="lobby-room">
@@ -644,7 +661,7 @@ function renderLobby() {
   bar.innerHTML = `
     ${s.online !== false ? `<div class="col" style="gap:2px;align-items:center"><span class="muted" style="font-size:12px">LOBBY CODE</span><span class="code-box">${esc(L.id)}</span></div>` : ''}
     <button class="btn secondary" data-leave>Leave</button>
-    ${s.isHost ? '<button class="btn secondary" data-reroll>🎲 New map</button>' : ''}
+    ${s.isHost ? `<button class="btn secondary" data-reroll>${icon('roll')} New map</button>` : ''}
     ${s.isHost ? `<button class="btn big" data-start ${L.seats.length < 2 ? 'disabled' : ''}>Start game</button>` : '<span class="muted">Waiting for the host to start…</span>'}`;
   bar.querySelector('[data-leave]').onclick = () => leaveSession(false);
   bar.querySelector('[data-reroll]')?.addEventListener('click', () => s.rerollMap());
@@ -684,24 +701,35 @@ function onChat(msg) {
 // --------------------------------------------------------------------------
 function showGame() {
   app.screen = 'game';
+  board.running = true;
   closeAllModals();
+  app.sideTab = 'log';
   board.setAutoRotate(false);
-  board.focusOverview(true);
+  board.focusOverview(false);
   ui.innerHTML = `
     <div class="hud">
       <div class="players" data-players></div>
+      <div class="inspect panel hidden" data-inspect></div>
       <div class="status panel" data-status></div>
       <div class="dice-wrap hidden" data-dice>
         ${dieHTML('ivory')}${dieHTML('red')}
         <div class="dice-sum" data-dsum></div>
       </div>
+      <div class="map-tools panel">
+        <button data-zoom="1" title="Zoom in">${icon('plus')}</button>
+        <button data-zoom="-1" title="Zoom out">${icon('minus')}</button>
+        <button data-focus title="Reset view (Home)">${icon('focus')}</button>
+        <button data-hide title="Toggle scenic view (H)">${icon('hide')}</button>
+      </div>
       <div class="topright">
         <div class="bank panel" data-bank title="Bank"></div>
-        <button class="btn secondary icon" data-mute title="Mute / unmute all sound">${audio.settings.master > 0 && (audio.settings.musicOn || audio.settings.sfxOn) ? '🔊' : '🔇'}</button>
-        <button class="btn secondary icon" data-emotebtn title="Emotes">😊</button>
-        <button class="btn secondary icon" data-costs title="Building costs">📋</button>
-        <button class="btn secondary icon" data-settings title="Settings">⚙️</button>
-        <button class="btn secondary icon" data-menu title="Leave game">🚪</button>
+        <div class="tools panel">
+          <button data-mute title="Mute or unmute sound">${icon(audio.settings.musicOn || audio.settings.sfxOn ? 'sound' : 'mute')}</button>
+          <button data-emotebtn title="Emotes">${icon('emote')}</button>
+          <button data-costs title="Building costs">${icon('costs')}</button>
+          <button data-settings title="Settings">${icon('settings')}</button>
+          <button data-menu title="Leave game">${icon('quit')}</button>
+        </div>
       </div>
       <div class="sidepanel panel">
         <div class="tabs" data-tabs></div>
@@ -728,11 +756,18 @@ function showGame() {
     inp.value = '';
   };
   ui.querySelector('[data-settings]').onclick = showSettings;
+  ui.querySelector('[data-focus]').onclick = () => board.focusOverview();
+  ui.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => board.zoom(Number(b.dataset.zoom)));
+  ui.querySelector('[data-hide]').onclick = () => {
+    const scenic = ui.querySelector('.hud').classList.toggle('scenic');
+    board.setScenic(scenic);
+    if (scenic) toast('Press H to return to the game');
+  };
   ui.querySelector('[data-mute]').onclick = (e) => {
     const on = audio.settings.musicOn || audio.settings.sfxOn;
     audio.set('musicOn', !on);
     audio.set('sfxOn', !on);
-    e.currentTarget.textContent = on ? '🔇' : '🔊';
+    e.currentTarget.innerHTML = icon(on ? 'mute' : 'sound');
   };
   ui.querySelector('[data-costs]').onclick = showCosts;
   ui.querySelector('[data-menu]').onclick = () => leaveSession(true);
@@ -749,6 +784,27 @@ function showGame() {
   renderChatMessages(ui.querySelector('[data-msgs]'));
   renderTabs();
 }
+
+// Expose the yield at a legal building site before committing the move.
+canvas.addEventListener('pointermove', e => {
+  if(app.screen !== 'game') return;
+  const tip = ui.querySelector('[data-inspect]');
+  if (board.scenic || e.buttons || board.mode?.kind !== 'vertex' || board.hover == null) {
+    tip.classList.add('hidden');
+    return;
+  }
+  const v=GEO.vertices[board.hover];
+  const port=app.view.board.harbors.find(h=>v.edges.includes(h.edge));
+  tip.innerHTML=v.hexes.map(id=>{
+    const tile=app.view.board.hexes[id];
+    const r=TERRAIN[tile.terrain].resource;
+    return r ? `<span>${resIcon(r)} ${RESOURCE_INFO[r].name} <b>${tile.number}</b></span>` : '';
+  }).join('') + (port ? `<span>${port.type==='any' ? '3:1' : resIcon(port.type)+' 2:1'} harbor</span>` : '');
+  tip.classList.toggle('hidden',!tip.innerHTML);
+  tip.style.left=Math.min(e.clientX+23,innerWidth-tip.offsetWidth-10)+'px';
+  tip.style.top=Math.min(e.clientY+15,innerHeight-tip.offsetHeight-10)+'px';
+});
+canvas.addEventListener('pointerleave',()=>ui.querySelector('[data-inspect]')?.classList.add('hidden'));
 
 const EMOTES = ['👋', '😄', '😂', '😮', '😢', '😡', '👍', '👏', '🤝', '🤔', '😈', '🙏', 'GG', 'Nice!', 'Oops', 'Hurry!'];
 
@@ -781,7 +837,7 @@ function showDice(dice, animate = true) {
 function renderTabs() {
   const el = ui.querySelector('[data-tabs]');
   if (!el) return;
-  el.innerHTML = `<div class="tab ${app.sideTab === 'log' ? 'on' : ''}" data-t="log">📜 Log</div><div class="tab ${app.sideTab === 'chat' ? 'on' : ''}" data-t="chat">💬 Chat${app.unread ? '<span class="dot"></span>' : ''}</div>`;
+  el.innerHTML = `<div class="tab ${app.sideTab === 'log' ? 'on' : ''}" data-t="log">${icon('log')} Activity</div><div class="tab ${app.sideTab === 'chat' ? 'on' : ''}" data-t="chat">${icon('chat')} Chat${app.unread ? '<span class="dot"></span>' : ''}</div>`;
   el.querySelectorAll('.tab').forEach((t) => (t.onclick = () => {
     app.sideTab = t.dataset.t;
     if (app.sideTab === 'chat') app.unread = 0;
@@ -813,16 +869,12 @@ function onState(view) {
   const first = !app.view;
   const prev = app.view;
   app.view = view;
-  if (app.screen !== 'game') {
-    showGame();
-    board.clearPieces();
-    board.animateNew = false;
-  }
-  if (first || view.seq < app.lastSeq) {
-    board.clearPieces();
-    board.animateNew = false;
-    app.lastLogLen = 0;
-  }
+  const needsAttention = view.phase === 'ended' || view.trade || view.sub === 'discard' ||
+    (view.current === me() && prev?.current !== me());
+  if (ui.querySelector('.hud.scenic') && needsAttention) ui.querySelector('[data-hide]').click();
+  const entering = app.screen !== 'game';
+  if (entering) showGame();
+  if (entering || first || view.seq < app.lastSeq) board.clearPieces();
   const isNew = view.seq > app.lastSeq;
   app.lastSeq = view.seq;
   board.syncState(view);
@@ -904,6 +956,9 @@ function processEvents(view, prev) {
       case 'offer':
         if (e.player !== mine) audio.play('chat');
         break;
+      case 'offerWithdrawn':
+        if (e.player !== mine) toast(`${playerName(view, e.player)} withdrew their trade offer`);
+        break;
       case 'discard':
         audio.play('card');
         break;
@@ -957,22 +1012,22 @@ function updatePlayers() {
     const hidden = i === me() ? totalVP(v, i) - vp : 0;
     return `
       <div class="pcard panel ${active ? 'active' : ''} ${offline ? 'offline' : ''}" style="--c:${colorHex(p.color)}" data-seat="${i}">
-        ${active ? '<div class="turn-arrow">▶</div>' : ''}
-        ${avatarHTML(p.avatar, p.color, 54)}
+        ${active ? '<div class="turn-arrow"></div>' : ''}
+        ${avatarHTML(p.avatar, p.color, 44)}
         <div class="info">
           <div class="nm">${esc(p.name)}${p.isBot ? ' <span class="muted" style="font-size:11px">BOT</span>' : ''}${offline ? ' <span class="muted" style="font-size:11px">OFFLINE</span>' : ''}${i === me() ? ' <span class="muted" style="font-size:11px">(you)</span>' : ''}</div>
           <div class="stats">
-            <span title="Resource cards">🂠 ${p.handCount}</span>
-            <span title="Development cards">📜 ${p.devCount}</span>
-            <span title="Knights played">🛡️ ${p.knights}</span>
-            <span title="Longest road">🛤️ ${v.roadLengths?.[i] ?? 0}</span>
+            <span title="Resource cards">${icon('cards')} ${p.handCount}</span>
+            <span title="Development cards">${icon('dev')} ${p.devCount}</span>
+            <span title="Knights played">${icon('knight')} ${p.knights}</span>
+            <span title="Longest road">${icon('road')} ${v.roadLengths?.[i] ?? 0}</span>
           </div>
           <div class="stats">
             ${v.longestRoad === i ? '<span class="badge">Grand Road +2</span>' : ''}
             ${v.largestArmy === i ? '<span class="badge">Mightiest Guard +2</span>' : ''}
           </div>
         </div>
-        <div class="vp" title="Victory points">${vp}${hidden ? `<span style="font-size:14px;color:#c7b8ff">+${hidden}</span>` : ''}<small>VP</small></div>
+        <div class="vp" title="Victory points · ${v.winPoints} to win">${vp}${hidden ? `<span style="font-size:14px;color:#c7b8ff">+${hidden}</span>` : ''}<small>VP</small></div>
       </div>`;
   }).join('');
   // keep running emote bubbles
@@ -990,7 +1045,7 @@ function updateStatus() {
   el.classList.toggle('mine', mine && v.phase !== 'ended');
   let main, sub = '';
   if (v.phase === 'ended') {
-    main = `🏆 ${playerName(v, v.winner)} wins!`;
+    main = `${icon('crown')} ${playerName(v, v.winner)} wins!`;
   } else if (v.sub === 'discard') {
     const need = v.discards[me()];
     main = need ? `Discard ${need} cards` : 'Waiting for players to discard…';
@@ -1002,15 +1057,15 @@ function updateStatus() {
     main = `${playerName(v, v.current)} — ${describeSub(v).toLowerCase()}`;
     sub = v.phase === 'setup' ? 'Setup phase' : `Turn ${v.turnNumber}`;
   }
-  el.innerHTML = `<div>${main}${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+  el.innerHTML = `<div><span>${main}</span>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
 }
 
 function updateBank() {
   const v = app.view;
   const el = ui.querySelector('[data-bank]');
   if (!el) return;
-  el.innerHTML = RESOURCES.map((r) => `<div class="b" title="${RESOURCE_INFO[r].name} in bank"><span class="e">${RESOURCE_INFO[r].icon}</span>${v.bank[r]}</div>`).join('') +
-    `<div class="b" title="Development cards left"><span class="e">📜</span>${v.devDeckCount ?? 0}</div>`;
+  el.innerHTML = '<small>Bank</small>' + RESOURCES.map((r) => `<div class="b" title="${RESOURCE_INFO[r].name} in bank"><span class="e">${resIcon(r)}</span>${v.bank[r]}</div>`).join('') +
+    `<div class="b" title="Development cards left"><span class="e">${resIcon('dev')}</span>${v.devDeckCount ?? 0}</div>`;
 }
 
 window.addEventListener('resize', () => { if (app.view) updateHand(); });
@@ -1028,7 +1083,7 @@ function updateHand() {
   }
   el.innerHTML = RESOURCES.map((r) => `
     <div class="rcard r-${r} ${p.hand[r] ? '' : 'zero'}" data-r="${r}" title="${RESOURCE_INFO[r].name}">
-      <div class="ic">${RESOURCE_INFO[r].icon}</div><div class="lbl">${RESOURCE_INFO[r].name}</div><div class="cnt">${p.hand[r]}</div>
+      <div class="ic">${resIcon(r)}</div><div class="lbl">${RESOURCE_INFO[r].name}</div><div class="cnt">${p.hand[r]}</div>
     </div>`).join('');
   if (dh) renderDevHand(dh, v, p);
 }
@@ -1051,7 +1106,7 @@ function renderDevHand(dh, v, p) {
   }
   dh.style.left = `${Math.round(center)}px`;
   const CARD_W = 108; // 180px face at scale(0.6)
-  const spacing = n <= 1 ? 0 : Math.max(22, Math.min(86, (avail - CARD_W) / (n - 1)));
+  const spacing = n <= 1 ? 0 : Math.max(8, Math.min(86, (avail - CARD_W) / (n - 1)));
   const maxAngle = Math.min(24, n * 3.2);
   const drew = app.justDrew && performance.now() - app.justDrew.at < 1500 ? app.justDrew.type : null;
   let drewMarked = false;
@@ -1105,17 +1160,22 @@ function updateActions() {
     city: mainPhase && canAfford(hand, COSTS.city) && left.city > 0 && validCitySpots(v, i).length > 0,
     dev: mainPhase && canAfford(hand, COSTS.dev) && (v.devDeckCount ?? 0) > 0,
   };
-  const btn = (key, ic, label, cost, enabled, extra = '', k = '') =>
-    `<button class="abtn ${app.buildMode === key ? 'on' : ''} ${extra}" data-a="${key}" ${enabled ? '' : 'disabled'} title="${label}">${k ? `<span class="key">${k}</span>` : ''}<span class="ic">${ic}</span>${label}${cost ? `<span class="cost">${cost}</span>` : ''}</button>`;
+  const btn = (key, label, enabled, k, primary = false) => {
+    const cost = COSTS[key];
+    const details = cost ? ' · ' + Object.entries(cost).map(([r, n]) => `${n} ${RESOURCE_INFO[r].name}`).join(', ') : '';
+    return `<button class="abtn ${app.buildMode === key ? 'on' : ''} ${primary ? 'primary' : ''}" data-a="${key}" ${enabled ? '' : 'disabled'} title="${label}${details}${k ? ' (' + k + ')' : ''}">
+      <span class="key">${k || ''}</span>${icon(key === 'endRB' ? 'end' : key)}${label}${cost ? `<span class="cost">${costHTML(cost)}</span>` : ''}
+    </button>`;
+  };
   el.innerHTML =
-    (myTurn && v.sub === 'roll' ? btn('roll', '🎲', 'Roll', '', true, 'primary pulse', 'R') : '') +
-    btn('trade', '🤝', 'Trade', '', mainPhase, '', 'T') +
-    btn('road', '🛤️', `Road ${left.road ?? ''}`, costHTML(COSTS.road), can.road, '', '1') +
-    btn('settlement', '🏠', `Settle ${left.settlement ?? ''}`, costHTML(COSTS.settlement), can.settlement, '', '2') +
-    btn('city', '🏰', `City ${left.city ?? ''}`, costHTML(COSTS.city), can.city, '', '3') +
-    btn('dev', '📜', 'Card', costHTML(COSTS.dev), can.dev, '', '4') +
-    (myTurn && v.sub === 'roadBuilding' ? btn('endRB', '⏭️', 'Stop', '', true) : '') +
-    btn('end', '⌛', 'End turn', '', mainPhase, mainPhase ? 'primary' : '', 'E');
+    btn('trade', 'Trade', mainPhase, 'T') +
+    btn('road', `Road ${left.road ?? ''}`, can.road, '1') +
+    btn('settlement', `Settle ${left.settlement ?? ''}`, can.settlement, '2') +
+    btn('city', `City ${left.city ?? ''}`, can.city, '3') +
+    btn('dev', 'Card', can.dev, '4') +
+    (myTurn && v.sub === 'roll' ? btn('roll', 'Roll dice', true, 'R', true)
+      : myTurn && v.sub === 'roadBuilding' ? btn('endRB', 'Stop', true)
+      : btn('end', 'End turn', mainPhase, 'E', mainPhase));
   el.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => doAction(b.dataset.a)));
 }
 
@@ -1159,6 +1219,7 @@ function buildModeValid() {
 }
 
 function updateBoardMode() {
+  ui.querySelector('[data-inspect]')?.classList.add('hidden');
   const v = app.view;
   if (!v) return board.setMode(null);
   const i = me();
@@ -1195,22 +1256,20 @@ function updateHint() {
   let text = '';
   if (app.buildMode && v.sub === 'main') text = `Click a glowing spot to build a ${app.buildMode}. Press <b>Esc</b> to cancel.`;
   else if (v.current === me() && v.sub === 'moveRaider') text = 'Click a tile to move the Raider there.';
-  else if (v.current === me() && (v.sub === 'setupSettlement')) text = 'Click a glowing corner to found your settlement.';
-  else if (v.current === me() && (v.sub === 'setupRoad' || v.sub === 'roadBuilding')) text = 'Click a glowing edge to lay a road.';
-  el.innerHTML = text ? `<div class="hint-bar panel">💡 ${text}</div>` : '';
+  else if (v.current === me() && (v.sub === 'setupSettlement')) text = 'Select a marked corner to found your settlement.';
+  else if (v.current === me() && (v.sub === 'setupRoad' || v.sub === 'roadBuilding')) text = 'Select a marked edge to lay a road.';
+  el.innerHTML = text ? `<div class="hint-bar panel">${text}</div>` : '';
 }
 
 function updateLog() {
   const v = app.view;
   const el = ui.querySelector('[data-log]');
   if (!el) return;
-  if (app.lastLogLen > v.log.length || app.lastLogLen === 0) {
-    el.innerHTML = v.log.map((m) => `<div>${formatLog(v, m)}</div>`).join('');
-  } else {
-    // log is capped at 200; rebuild if it was trimmed
-    el.innerHTML = v.log.map((m) => `<div>${formatLog(v, m)}</div>`).join('');
-  }
-  app.lastLogLen = v.log.length;
+  const intro = v.phase==='setup' ? `<div class="intro">
+    <strong>First to ${v.winPoints} victory points</strong>
+    Hover over a marked corner to preview its resources. The dots under each number show how often it rolls.
+  </div>` : '';
+  el.innerHTML = intro + v.log.map(m => `<div>${formatLog(v, m)}</div>`).join('');
   el.scrollTop = el.scrollHeight;
 }
 
@@ -1260,7 +1319,7 @@ function showTrade() {
   const offer = { give: emptyH(), want: emptyH() };
   closeKeyedModal('trade');
   openModal('<div data-body></div>', {
-    key: 'trade',
+    key: 'trade', wide: true,
     onMount: (m, close) => {
       const draw = () => {
         const v = app.view;
@@ -1268,18 +1327,18 @@ function showTrade() {
         const hand = v.players[i].hand;
         const ratios = tradeRatios(v, i);
         let body = `<h2>Trade</h2>
-          <div class="tabbar"><div class="t ${tab === 'bank' ? 'on' : ''}" data-tab="bank">🏦 Bank & harbors</div><div class="t ${tab === 'players' ? 'on' : ''}" data-tab="players">👥 Players</div></div>`;
+          <div class="tabbar"><div class="t ${tab === 'bank' ? 'on' : ''}" data-tab="bank">Bank & harbors</div><div class="t ${tab === 'players' ? 'on' : ''}" data-tab="players">Players</div></div>`;
         if (tab === 'bank') {
           body += `<div class="trade-grid">
             <div><label class="field">You give</label><div class="res-picker">${RESOURCES.map((r) => `
-              <div class="rp click ${give === r ? 'sel' : ''} ${hand[r] < ratios[r] ? 'dis' : ''}" data-give="${r}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n">${hand[r]}</div><div class="ratio">${ratios[r]}:1</div></div>`).join('')}</div></div>
+              <div class="rp click ${give === r ? 'sel' : ''} ${hand[r] < ratios[r] ? 'dis' : ''}" data-give="${r}"><div class="ic">${resIcon(r)}</div><div class="n">${hand[r]}</div><div class="ratio">${ratios[r]}:1</div></div>`).join('')}</div></div>
             <div><label class="field">You receive</label><div class="res-picker">${RESOURCES.map((r) => `
-              <div class="rp click ${get === r ? 'sel' : ''} ${v.bank[r] < 1 || r === give ? 'dis' : ''}" data-get="${r}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n">${v.bank[r]}</div><div class="ratio">bank</div></div>`).join('')}</div></div>
+              <div class="rp click ${get === r ? 'sel' : ''} ${v.bank[r] < 1 || r === give ? 'dis' : ''}" data-get="${r}"><div class="ic">${resIcon(r)}</div><div class="n">${v.bank[r]}</div><div class="ratio">bank</div></div>`).join('')}</div></div>
           </div>
-          <div class="actions"><button class="btn secondary" data-close>Close</button><button class="btn" data-bank ${give && get ? '' : 'disabled'}>Trade ${give ? `${ratios[give]} ${RESOURCE_INFO[give].icon}` : ''} → ${get ? `1 ${RESOURCE_INFO[get].icon}` : ''}</button></div>`;
+          <div class="actions"><button class="btn secondary" data-close>Close</button><button class="btn" data-bank ${give && get ? '' : 'disabled'}>${!give && !get ? 'Choose resources' : 'Trade'} ${give ? `${ratios[give]} ${resIcon(give)}` : ''} ${give || get ? '→' : ''} ${get ? `1 ${resIcon(get)}` : ''}</button></div>`;
         } else {
           const picker = (side, limit) => `<div class="res-picker">${RESOURCES.map((r) => `
-            <div class="rp ${offer[side][r] ? 'sel' : ''}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n">${offer[side][r]}</div>
+            <div class="rp ${offer[side][r] ? 'sel' : ''}"><div class="ic">${resIcon(r)}</div><div class="n">${offer[side][r]}</div>
             <div class="pm"><button data-side="${side}" data-r="${r}" data-d="-1">−</button><button data-side="${side}" data-r="${r}" data-d="1" ${limit && offer[side][r] >= limit[r] ? 'disabled' : ''}>+</button></div></div>`).join('')}</div>`;
           const valid = handTotal(offer.give) > 0 && handTotal(offer.want) > 0 && !RESOURCES.some((r) => offer.give[r] && offer.want[r]);
           body += `<label class="field">You give (from your hand)</label>${picker('give', hand)}
@@ -1329,7 +1388,7 @@ function playDevCard(type) {
   if (type === 'knight' || type === 'roadBuilding') return app.session.act({ type: 'playDev', card: type });
   if (type === 'monopoly') {
     openModal(`<h2>${DEV_INFO.monopoly.icon} ${DEV_INFO.monopoly.name}</h2><p>Name a resource. Every other player gives you all of theirs.</p>
-      <div class="res-picker" style="justify-content:center">${RESOURCES.map((r) => `<div class="rp click" data-r="${r}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n" style="font-size:12px">${RESOURCE_INFO[r].name}</div></div>`).join('')}</div>
+      <div class="res-picker" style="justify-content:center">${RESOURCES.map((r) => `<div class="rp click" data-r="${r}"><div class="ic">${resIcon(r)}</div><div class="n" style="font-size:12px">${RESOURCE_INFO[r].name}</div></div>`).join('')}</div>
       <div class="actions"><button class="btn secondary" data-close>Cancel</button></div>`, {
       onMount: (m, close) => m.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => { close(); app.session.act({ type: 'playDev', card: 'monopoly', resource: b.dataset.r }); })),
     });
@@ -1340,8 +1399,8 @@ function playDevCard(type) {
       onMount: (m, close) => {
         const draw = () => {
           m.querySelector('[data-body]').innerHTML = `<h2>${DEV_INFO.yearOfPlenty.icon} ${DEV_INFO.yearOfPlenty.name}</h2><p>Take any 2 resources from the bank. You may take the same one twice.</p>
-            <div class="res-picker" style="justify-content:center">${RESOURCES.map((r) => `<div class="rp click ${app.view.bank[r] - picks.filter((x) => x === r).length <= 0 ? 'dis' : ''}" data-r="${r}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n">${picks.filter((x) => x === r).length || ''}</div></div>`).join('')}</div>
-            <p style="text-align:center;font-size:22px" class="emoji">${picks.map((r) => RESOURCE_INFO[r].icon).join(' ') || '—'}</p>
+            <div class="res-picker" style="justify-content:center">${RESOURCES.map((r) => `<div class="rp click ${app.view.bank[r] - picks.filter((x) => x === r).length <= 0 ? 'dis' : ''}" data-r="${r}"><div class="ic">${resIcon(r)}</div><div class="n">${picks.filter((x) => x === r).length || ''}</div></div>`).join('')}</div>
+            <p style="text-align:center;font-size:22px" class="emoji">${picks.map((r) => resIcon(r)).join(' ') || '—'}</p>
             <div class="actions"><button class="btn secondary" data-reset>Reset</button><button class="btn secondary" data-close>Cancel</button><button class="btn" data-ok ${picks.length === 2 ? '' : 'disabled'}>Take</button></div>`;
           m.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => { if (picks.length < 2) picks.push(b.dataset.r); draw(); }));
           m.querySelector('[data-reset]').onclick = () => { picks.length = 0; draw(); };
@@ -1386,7 +1445,7 @@ function showDiscard(need, key) {
         m.querySelector('[data-body]').innerHTML = `<h2>🏴‍☠️ The Raider strikes!</h2>
           <p class="discard-hint">You hold more than 7 cards. Choose <b>${need}</b> to discard (${n}/${need}).</p>
           <div class="res-picker" style="justify-content:center">${RESOURCES.map((r) => `
-            <div class="rp ${sel[r] ? 'sel' : ''}"><div class="ic">${RESOURCE_INFO[r].icon}</div><div class="n">${sel[r]} / ${hand[r]}</div>
+            <div class="rp ${sel[r] ? 'sel' : ''}"><div class="ic">${resIcon(r)}</div><div class="n">${sel[r]} / ${hand[r]}</div>
             <div class="pm"><button data-r="${r}" data-d="-1">−</button><button data-r="${r}" data-d="1" ${sel[r] >= hand[r] || n >= need ? 'disabled' : ''}>+</button></div></div>`).join('')}</div>
           <div class="actions"><button class="btn" data-ok ${n === need ? '' : 'disabled'}>Discard</button></div>`;
         m.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => {
@@ -1407,7 +1466,7 @@ function showSteal() {
   openModal(`<h2>Choose a player to rob</h2><p>You will take one random card from them.</p>
     <div class="steal-list">${targets.map((t) => {
       const p = v.players[t];
-      return `<div class="steal-opt" data-t="${t}">${avatarHTML(p.avatar, p.color, 64)}<b>${esc(p.name)}</b><span>🂠 ${p.handCount} cards</span></div>`;
+      return `<div class="steal-opt" data-t="${t}">${avatarHTML(p.avatar, p.color, 64)}<b>${esc(p.name)}</b><span>${icon('cards')} ${p.handCount} cards</span></div>`;
     }).join('')}</div>`, {
     key: 'steal',
     dismissable: false,
@@ -1445,7 +1504,7 @@ function showWinner(view) {
   const s = app.session;
   openModal(`
     <div class="winner">
-      <div class="crown">👑</div>
+      <div class="crown">${icon('crown')}</div>
       ${avatarHTML(w.avatar, w.color, 120)}
       <h2 style="font-size:34px">${esc(w.name)} wins!</h2>
       <table class="scores">${rows.map(({ p, i, vp }) => `
@@ -1499,10 +1558,19 @@ function confetti() {
 
 // ----- keyboard ----------------------------------------------------------------------
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && modalRoot.lastElementChild) {
+    modalRoot.lastElementChild.dismiss?.();
+    return;
+  }
   if (e.target.tagName === 'INPUT') return;
   if (e.key === 'F11') { e.preventDefault(); toggleFullscreen(); return; }
   if (app.screen !== 'game' || !app.view) return;
   const k = e.key.toLowerCase();
+  if (!modalRoot.children.length && k === 'h') return ui.querySelector('[data-hide]').click();
+  if (ui.querySelector('.hud.scenic')) {
+    if (k === 'escape') ui.querySelector('[data-hide]').click();
+    return;
+  }
   if (k === 'escape') {
     if (app.buildMode) {
       app.buildMode = null;
@@ -1513,13 +1581,14 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (modalRoot.children.length) return;
-  if (k === 'r') doAction('roll');
+  if (k === 'home') board.focusOverview();
+  else if (k === 'r') doAction('roll');
   else if (k === 'e') doAction('end');
   else if (k === 't') doAction('trade');
-  else if (k === '1') doAction('road');
-  else if (k === '2') doAction('settlement');
-  else if (k === '3') doAction('city');
-  else if (k === '4') doAction('dev');
+  else if (k === '1') ui.querySelector('[data-a=road]')?.click();
+  else if (k === '2') ui.querySelector('[data-a=settlement]')?.click();
+  else if (k === '3') ui.querySelector('[data-a=city]')?.click();
+  else if (k === '4') ui.querySelector('[data-a=dev]')?.click();
   else if (k === 'enter') {
     app.sideTab = 'chat';
     app.unread = 0;

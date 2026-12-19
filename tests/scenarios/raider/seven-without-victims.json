@@ -1,0 +1,20 @@
+{
+  "name": "Raider: a 7 with no discards and no one to rob goes straight to building",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": { "0": { "settlements": [29] }, "1": { "settlements": [42] }, "2": { "settlements": [5] } },
+    "hands": { "0": { "ore": 2 }, "2": { "timber": 4, "clay": 3 } },
+    "play": { "current": 0, "sub": "roll", "turn": 5 }
+  },
+  "steps": [
+    { "act": "roll", "dice": 7 },
+    { "expect": { "sub": "moveRaider", "discards": { "$eq": {} } }, "note": "p2 holds exactly 7: no discard" },
+    { "legal": { "count": 18, "types": ["moveRaider"] } },
+    { "act": { "type": "moveRaider", "hex": 13 }, "note": "p1 borders #13 but holds no cards; p0's own settlement is never a target" },
+    { "expect": { "sub": "main", "raider": 13, "cards": [2, 0, 7], "eventTypes": ["raider"] } },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 7 },
+    { "act": { "type": "moveRaider", "hex": 0 }, "steal": "clay", "note": "p2 is the only victim, so the steal happens at once" },
+    { "expect": { "sub": "main", "players.1.hand.clay": 1, "players.2.hand": { "timber": 4, "clay": 2 }, "eventTypes": ["raider", "steal"] } }
+  ]
+}

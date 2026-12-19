@@ -1,0 +1,30 @@
+{
+  "name": "Development cards: empty bank, empty deck, a Monopoly on nothing, Road Building before the roll",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": { "2": { "settlements": [35], "roads": [[35, 36]] } },
+    "dev": { "0": ["yearOfPlenty"], "1": ["monopoly"], "2": ["roadBuilding"] },
+    "bank": { "ore": 1 },
+    "play": { "current": 0, "sub": "main", "turn": 5 }
+  },
+  "steps": [
+    { "act": { "type": "playDev", "card": "yearOfPlenty", "resources": ["ore", "ore"] }, "fails": "bank lacks ore" },
+    { "expect": { "players.0.dev": ["yearOfPlenty"], "devPlayed": false }, "note": "a rejected play keeps the card" },
+    { "act": { "type": "playDev", "card": "yearOfPlenty", "resources": ["ore"] }, "fails": "choose 2 resources" },
+    { "act": { "type": "playDev", "card": "yearOfPlenty", "resources": ["ore", "grain"] } },
+    { "expect": { "players.0.hand": { "ore": 1, "grain": 1 }, "bank.ore": 0, "players.0.dev": [] } },
+    { "act": "endTurn" },
+    { "act": { "type": "playDev", "card": "monopoly", "resource": "timber" } },
+    { "expect": { "players.1.cards": 0, "players.1.dev": [], "log": { "$contains": { "$match": "claimed all timber \\(0\\)" } } } },
+    { "act": "roll", "dice": 2 },
+    { "set": { "bank": { "ore": 5 } } },
+    { "set": { "hands": { "1": { "wool": 1, "grain": 1, "ore": 1 } }, "deckSize": 0 } },
+    { "act": "buyDev", "fails": "deck is empty" },
+    { "legal": { "excludes": [{ "type": "buyDev" }] } },
+    { "act": "endTurn" },
+    { "act": { "type": "playDev", "card": "roadBuilding" } },
+    { "act": { "type": "placeRoad", "edge": [36, 37] } },
+    { "act": { "type": "placeRoad", "edge": [37, 33] } },
+    { "expect": { "sub": "roll", "freeRoads": 0, "players.2.roadLength": 3 }, "note": "played before rolling, so back to the roll" }
+  ]
+}

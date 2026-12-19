@@ -1,0 +1,47 @@
+{
+  "name": "Redaction: other players never see your hand, your cards, the deck or your secrets until the game ends",
+  "game": { "players": 3, "seed": 1, "winPoints": 4 },
+  "setup": {
+    "pieces": { "0": { "settlements": [5, 53] }, "1": { "settlements": [29] } },
+    "dev": { "0": ["knight"] },
+    "deckTop": ["chapel"],
+    "hands": { "0": { "wool": 1, "grain": 1, "ore": 1 }, "1": { "ore": 2 } },
+    "play": { "current": 0, "sub": "main", "turn": 4 }
+  },
+  "steps": [
+    { "act": "buyDev" },
+    { "expect": {
+        "vp.0": 3,
+        "view.0.players.0.dev": { "$contains": { "type": "chapel" } },
+        "view.0.events.0.secret.card": "chapel",
+        "view.1.events.0.secret": { "$exists": false },
+        "view.-1.events.0.secret": { "$exists": false },
+        "view.1.players.0.hand": null,
+        "view.1.players.0.handCount": 0,
+        "view.1.players.0.dev": { "$len": 0 },
+        "view.1.players.0.devCount": 2,
+        "view.1.players.0.vpCards": 0,
+        "view.1.devDeck": { "$len": 0 },
+        "view.1.devDeckCount": 23,
+        "view.0.players.1.hand": null,
+        "view.0.players.1.handCount": 2
+    } },
+    { "act": { "type": "playDev", "card": "knight" } },
+    { "act": { "type": "moveRaider", "hex": 13 }, "steal": "ore" },
+    { "expect": {
+        "eventTypes": ["raider", "steal"],
+        "view.0.events.1.secret.resource": "ore",
+        "view.1.events.1.secret.resource": "ore",
+        "view.2.events.1.secret": { "$exists": false },
+        "view.2.events.1.target": 1
+    } },
+    { "set": { "hands": { "0": { "grain": 2, "ore": 3 } } } },
+    { "act": { "type": "placeCity", "vertex": 5 } },
+    { "expect": {
+        "phase": "ended", "winner": 0,
+        "view.1.players.0.hand": { "grain": 0 },
+        "view.1.players.0.dev": { "$contains": { "type": "chapel" } },
+        "view.2.players.1.hand.ore": 1
+    } }
+  ]
+}

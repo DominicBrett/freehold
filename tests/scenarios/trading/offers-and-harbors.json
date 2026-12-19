@@ -1,0 +1,36 @@
+{
+  "name": "Trading: player offers and harbor rates",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": { "0": { "settlements": ["18:S", 0] } },
+    "hands": {
+      "0": { "timber": 2, "wool": 3, "ore": 4 },
+      "1": { "ore": 1 },
+      "2": { "ore": 2 }
+    },
+    "play": { "current": 0, "sub": "main", "turn": 3 }
+  },
+  "steps": [
+    { "note": "vertex 53 has the ore 2:1 harbor, vertex 0 a 3:1 harbor",
+      "expect": { "players.0.ratios": { "ore": 2, "timber": 3, "clay": 3, "wool": 3, "grain": 3 } } },
+    { "act": { "type": "offerTrade", "give": { "timber": 1 }, "want": { "timber": 1 } }, "fails": "same resource" },
+    { "act": { "type": "offerTrade", "give": { "timber": 5 }, "want": { "ore": 1 } }, "fails": "do not have" },
+    { "act": { "type": "offerTrade", "give": { "timber": 2 }, "want": { "grain": 1 } } },
+    { "player": 1, "act": { "type": "respondTrade", "id": 1, "accept": true }, "fails": "do not have the requested" },
+    { "act": { "type": "offerTrade", "give": { "timber": 2 }, "want": { "ore": 1 } } },
+    { "expect": { "trade": { "id": 2, "from": 0 } } },
+    { "player": 1, "act": { "type": "respondTrade", "id": 2, "accept": true } },
+    { "player": 2, "act": { "type": "respondTrade", "id": 2, "accept": false } },
+    { "act": { "type": "confirmTrade", "id": 2, "with": 2 }, "fails": "has not accepted" },
+    { "act": { "type": "confirmTrade", "id": 2, "with": 1 } },
+    { "expect": { "trade": null, "players.0.hand": { "timber": 0, "ore": 5 }, "players.1.hand": { "timber": 2, "ore": 0 } } },
+    { "player": 1, "act": { "type": "respondTrade", "id": 2, "accept": true }, "fails": "no longer open" },
+    { "act": { "type": "bankTrade", "give": "ore", "get": "grain" } },
+    { "act": { "type": "bankTrade", "give": "wool", "get": "clay" } },
+    { "expect": { "players.0.hand": { "ore": 3, "grain": 1, "wool": 0, "clay": 1 } } },
+    { "act": { "type": "bankTrade", "give": "wool", "get": "clay" }, "fails": "You need 3 Wool" },
+    { "act": { "type": "bankTrade", "give": "grain", "get": "grain" }, "fails": "different" },
+    { "set": { "bank": { "clay": 0 } } },
+    { "act": { "type": "bankTrade", "give": "ore", "get": "clay" }, "fails": "out of that resource" }
+  ]
+}

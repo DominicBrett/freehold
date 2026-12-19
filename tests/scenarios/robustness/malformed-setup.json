@@ -1,0 +1,27 @@
+{
+  "name": "Robustness: malformed actions in setup are rejected cleanly",
+  "description": "Actions arrive over the network, so the engine must reject garbage with a RuleError: never crash, never accept it, and never leave the game stuck. raw: true sends each action exactly as written.",
+  "game": { "players": 2, "seed": 1 },
+  "steps": [
+    { "raw": true, "act": { "type": "constructor" }, "fails": "unknown action" },
+    { "raw": true, "act": { "type": "toString" }, "fails": "unknown action" },
+    { "raw": true, "act": { "type": "__proto__" }, "fails": "unknown action" },
+    { "raw": true, "act": { "type": "hasOwnProperty" }, "fails": "unknown action" },
+    { "raw": true, "act": { "type": "valueOf" }, "fails": "unknown action" },
+    { "raw": true, "act": { "type": 5 }, "fails": "invalid action" },
+    { "raw": true, "act": null, "fails": "invalid action" },
+    { "raw": true, "player": 7, "act": { "type": "roll" }, "fails": "invalid player" },
+    { "raw": true, "act": { "type": "placeSettlement", "vertex": "29" }, "fails": "cannot settle there" },
+    { "raw": true, "act": { "type": "placeSettlement", "vertex": 1.5 }, "fails": "cannot settle there" },
+    { "raw": true, "act": { "type": "placeSettlement", "vertex": null }, "fails": "cannot settle there" },
+    { "raw": true, "act": { "type": "placeSettlement", "vertex": [29] }, "fails": "cannot settle there" },
+    { "raw": true, "act": { "type": "placeSettlement" }, "fails": "cannot settle there" },
+    { "expect": { "steps": 0, "buildings": { "$eq": {} } } },
+    { "act": { "type": "placeSettlement", "vertex": 29 } },
+    { "raw": true, "act": { "type": "placeRoad", "edge": "40" }, "fails": true },
+    { "raw": true, "act": { "type": "placeRoad", "edge": 40.5 }, "fails": true },
+    { "raw": true, "act": { "type": "placeRoad", "edge": [29, 32] }, "fails": true },
+    { "act": { "type": "placeRoad", "edge": [29, 32] } },
+    { "expect": { "current": 1, "sub": "setupSettlement" } }
+  ]
+}

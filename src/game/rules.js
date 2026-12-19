@@ -134,15 +134,19 @@ function playerTouchesVertexByRoad(state, p, vid) {
   return GEO.vertices[vid].edges.some((e) => state.roads[e] === p);
 }
 
+// Ids arrive over the network: only exact integers in range are valid (a string
+// "5" would be stored as a key but never match numeric comparisons later on).
+const validId = (id, count) => Number.isInteger(id) && id >= 0 && id < count;
+
 export function canPlaceSettlement(state, p, vid, setup = false) {
-  if (vid == null || vid < 0 || vid >= GEO.vertices.length) return false;
+  if (!validId(vid, GEO.vertices.length)) return false;
   if (!vertexFree(state, vid)) return false;
   if (setup) return true;
   return playerTouchesVertexByRoad(state, p, vid);
 }
 
 export function canPlaceRoad(state, p, eid, setupVertex = null) {
-  if (eid == null || eid < 0 || eid >= GEO.edges.length) return false;
+  if (!validId(eid, GEO.edges.length)) return false;
   if (state.roads[eid] != null) return false;
   const e = GEO.edges[eid];
   if (setupVertex != null) return e.a === setupVertex || e.b === setupVertex;
@@ -427,11 +431,29 @@ export function applyAction(prev, p, action, rng = Math.random) {
   if (!Number.isInteger(p) || p < 0 || p >= prev.players.length) fail('Invalid player');
   const state = clone(prev);
   state.events = [];
-  const handler = HANDLERS[action.type];
-  if (!handler) fail(`Unknown action ${action.type}`);
-  handler(state, p, action, rng);
+  // own keys only: "constructor", "toString", "__proto__"... are not actions
+  if (!Object.hasOwn(HANDLERS, action.type)) fail(`Unknown action ${action.type}`);
+  HANDLERS[action.type](state, p, action, rng);
+  pruneTrade(state);
   state.seq += 1;
   return state;
+}
+
+// Keep an open offer honourable after any action: drop acceptances from players who
+// can no longer pay (e.g. after the offerer's Monopoly or steal), and withdraw the
+// offer when the offerer no longer holds the offered cards (e.g. after a bank trade).
+function pruneTrade(state) {
+  const t = state.trade;
+  if (!t) return;
+  if (!hasHand(state.players[t.from].hand, t.give)) {
+    state.trade = null;
+    log(state, `${nm(state, t.from)}'s offer was withdrawn.`);
+    ev(state, { type: 'offerWithdrawn', player: t.from });
+    return;
+  }
+  for (const [o, r] of Object.entries(t.responses)) {
+    if (r === 'accept' && !hasHand(state.players[o].hand, t.want)) delete t.responses[o];
+  }
 }
 
 const HANDLERS = {
@@ -521,7 +543,7 @@ const HANDLERS = {
   placeCity(state, p, a) {
     requireTurn(state, p);
     requireSub(state, 'main');
-    const b = state.buildings[a.vertex];
+    const b = validId(a.vertex, GEO.vertices.length) ? state.buildings[a.vertex] : null;
     if (!b || b.owner !== p || b.type !== 'settlement') fail('You can only upgrade your own settlement');
     if (piecesLeft(state, p).city <= 0) fail('No cities left in your supply');
     if (!canAfford(state.players[p].hand, COSTS.city)) fail('Not enough resources');
@@ -735,14 +757,12 @@ const HANDLERS = {
     const t = state.trade;
     if (!t || t.id !== a.id) fail('That offer is no longer open');
     const o = a.with;
-    if (t.responses[o] !== 'accept') fail('That player has not accepted');
+    if (!Number.isInteger(o) || t.responses[o] !== 'accept') fail('That player has not accepted');
     const mine = state.players[p].hand;
     const theirs = state.players[o].hand;
+    // pruneTrade keeps both true after every action; checked again for safety
     if (!hasHand(mine, t.give)) fail('You no longer have the offered cards');
-    if (!hasHand(theirs, t.want)) {
-      delete t.responses[o];
-      fail('They no longer have the requested cards');
-    }
+    if (!hasHand(theirs, t.want)) fail('They no longer have the requested cards');
     for (const r of RESOURCES) {
       mine[r] += t.want[r] - t.give[r];
       theirs[r] += t.give[r] - t.want[r];

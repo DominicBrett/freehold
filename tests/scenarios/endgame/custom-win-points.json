@@ -1,0 +1,14 @@
+{
+  "name": "Winning: a lobby's custom target (5 points) is respected",
+  "game": { "players": 2, "seed": 1, "winPoints": 5 },
+  "setup": {
+    "pieces": { "0": { "settlements": [5, 53, 22, 35], "roads": [[35, 36], [36, 37]] } },
+    "hands": { "0": { "timber": 1, "clay": 1, "wool": 1, "grain": 1 } },
+    "play": { "current": 0, "sub": "main", "turn": 5 }
+  },
+  "steps": [
+    { "expect": { "winPoints": 5, "vp.0": 4, "phase": "play" } },
+    { "act": { "type": "placeSettlement", "vertex": 37 } },
+    { "expect": { "phase": "ended", "winner": 0, "vp.0": 5 } }
+  ]
+}

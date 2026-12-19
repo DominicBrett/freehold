@@ -4,8 +4,14 @@ An original peer-to-peer hex-island trading and building game for Windows. You s
 
 ## Play
 
-- **Install:** run `release/FREEHOLD-Setup-1.0.0.exe`. It creates Start Menu and Desktop shortcuts, so typing "FREEHOLD" in Windows Search finds the game.
-- **No install:** run `release/FREEHOLD-Portable-1.0.0.exe`.
+Run `FREEHOLD-Portable-1.0.0.exe` to play immediately, or use `FREEHOLD-Setup-1.0.0.exe` for Start Menu and Desktop shortcuts. The graphics update is in `release/redesign/`. Standard local builds go to `release/`.
+
+### Exploring the island
+
+- Drag with the left mouse button to rotate, drag with the right to pan, and scroll to zoom. **Home** returns to the overview.
+- Press **H** or select the eye button for a scenic view without the HUD or tile labels. Press **H** again or **Esc** to return. The HUD also returns when your turn begins.
+- Hover over a marked settlement site to preview the neighboring resources, production numbers and harbor rate.
+- In **Settings**, select **Performance** to disable dynamic shadows and reduce resolution on high-density screens.
 
 ### Features
 - **Online lobbies, peer to peer.** Host or browse lobbies and make them open or password protected. Players can also join by a 6-letter code. Peers find each other through public Nostr relays (via [Trystero](https://github.com/dmotz/trystero)), and the game traffic itself flows directly between players over encrypted WebRTC. No server needs to be run.
@@ -15,26 +21,48 @@ An original peer-to-peer hex-island trading and building game for Windows. You s
 - **Maps** are randomized from the standard 19-tile set. 6s and 8s are never adjacent, and there are 9 harbors (four 3:1 and five 2:1).
 - **Players** each get a unique portrait (16 to choose from) and colour, plus emotes and chat.
 - **Audio:** procedurally generated folk music and sound effects. Master, music and effects each have a volume slider and an on/off toggle, and the HUD has a quick mute button.
-- **Graphics:** a 3D low-poly island with an animated ocean and foam, soft shadows, drifting cloud shadows, sailing boats, windmills, kiln smoke, animated building drops, flying resource icons and 3D dice.
+- **Terrain and weather.** Textured meadows, clay pits, wheat fields, pine forests, snowy ridges and dunes meet a rocky shoreline with breaking waves. Cloud shadows drift across the island as windmills turn and kilns smoke.
+- **Wildlife.** Sheep wander and graze. Where meadows border forests, a bear occasionally hunts one sheep and the flock replenishes. Gulls circle the shore and flocks cross the island.
+- **Road traffic.** Horse-drawn wagons and cattle herders appear as soon as a continuous road connects two settlements or cities. They pass through intermediate towns and skip dead ends. Roads of different colors can form one route. To require city upgrades at both ends, choose **Settings → Road traffic → Upgraded cities only**.
+- **Shipping.** A settlement or city on either end of a harbor adds a crane. Merchants furl their sails and exchange cargo at these piers. Patrol ships occasionally trade cannon fire farther offshore. Right-drag to pan out to the ships and press **Home** to return to the island.
+
+These animations run locally and leave resources, turn timing and scoring unchanged.
 
 ## Develop
 
 ```sh
 npm install
-npm test          # rules engine tests, including 300 simulated full games
+npm test          # wildlife, routes, rules, harness and every tests/scenarios/**/*.json
 npm start         # build the renderer and launch Electron
 npm run dist      # build release/FREEHOLD-Setup-*.exe and FREEHOLD-Portable-*.exe
 ```
 
 To run several local instances with separate profiles, use `FREEHOLD.exe --profile=2`.
 
+### Testing game logic
+
+`tests/harness/` is a test harness for the rules engine. It can set up any
+position, force dice and steals, assert legal and illegal moves, run seeded bots,
+fuzz with random legal moves and replay recorded games. Scenarios can be written
+as JSON files with no code. See [tests/harness/README.md](tests/harness/README.md).
+
+```sh
+npm run harness -- board --seed 1     # hex, vertex and edge ids for a map
+npm run scenarios                     # run tests/scenarios/**/*.json
+npm run harness -- fuzz --games 50    # random-play fuzzing with invariant checks
+npm run harness -- sim --games 100    # bot-only games and statistics
+```
+
 ### Layout
 | Path | What |
 |---|---|
 | `src/game/` | Pure rules engine (`rules.js`), board geometry and map generation (`board.js`), AI (`bot.js`) |
 | `src/net/session.js` | Lobby directory, host-authoritative host and client sessions |
-| `src/render/` | Three.js board renderer |
+| `src/render/` | Three.js terrain, pieces, wildlife, road traffic and shipping |
 | `src/renderer/` | HTML, CSS and the app controller (menus, lobby, HUD) |
 | `src/audio/audio.js` | Procedural music and sound effects |
-| `src/ui/avatars.js` | SVG portraits |
+| `src/ui/` | Portraits, development cards and interface icons |
+| `src/renderer/art/` | Local artwork, terrain textures and generation prompts |
 | `src/main/main.cjs` | Electron main process |
+| `tests/harness/`, `tests/scenarios/` | Rules test harness and JSON scenarios |
+| `scripts/harness.mjs` | Harness command line (`npm run harness -- help`) |

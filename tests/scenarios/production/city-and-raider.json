@@ -1,0 +1,29 @@
+{
+  "name": "Production: settlements collect 1, cities 2, and the raider blocks its hex for everyone",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "0": { "cities": [30], "settlements": [42] },
+      "1": { "settlements": [32] }
+    },
+    "play": { "current": 0, "sub": "roll", "turn": 3 }
+  },
+  "steps": [
+    { "act": "roll", "dice": 6, "note": "pasture 6 (#13) borders all three buildings" },
+    { "expect": { "players.0.hand.wool": 3, "players.1.hand.wool": 1, "bank.wool": 15,
+                  "events": { "$contains": { "type": "produce", "roll": 6 } } } },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 4, "note": "hills 4 (#14 and #16)" },
+    { "expect": { "players.0.hand.clay": 1, "players.1.hand.clay": 1 } },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": [6, 6], "note": "fields 12 (#8): the city collects 2" },
+    { "expect": { "players.0.hand.grain": 2, "players.1.hand.grain": 0 } },
+    { "act": "endTurn" },
+    { "set": { "raider": 13 } },
+    { "act": "roll", "dice": 6 },
+    { "expect": { "players.1.hand.wool": 1, "log": { "$contains": "No one produces anything." } } },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 9, "note": "pasture 9 (#17) still produces for p0's settlement" },
+    { "expect": { "players.0.hand.wool": 4 } }
+  ]
+}

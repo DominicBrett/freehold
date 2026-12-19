@@ -1,0 +1,9 @@
+{
+  "name": "Bots: a full three-player game to 12 points",
+  "game": { "players": 3, "seed": 9, "winPoints": 12 },
+  "setup": { "autoSetup": true },
+  "steps": [
+    { "bots": true },
+    { "expect": { "phase": "ended", "winner": { "$in": [0, 1, 2] }, "vp": { "$contains": { "$gte": 12 } } } }
+  ]
+}

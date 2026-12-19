@@ -1,0 +1,15 @@
+{
+  "name": "Bots: seeded setup and a full bot game",
+  "game": { "players": 4, "seed": 21 },
+  "setup": { "autoSetup": true },
+  "steps": [
+    { "expect": { "phase": "play", "sub": "roll", "current": 0, "players.0.settlements": { "$len": 2 }, "players.3.roads": { "$len": 2 } } },
+    { "bots": { "seats": [1, 2, 3], "expectReason": "waiting" }, "note": "p0 is human here, so the bots wait for them" },
+    { "act": "roll", "dice": 2 },
+    { "act": "endTurn" },
+    { "bots": { "seats": [1, 2, 3], "decline": true, "until": { "current": 0, "sub": "roll" } } },
+    { "expect": { "turn": 5 } },
+    { "bots": true },
+    { "expect": { "phase": "ended", "winner": { "$in": [0, 1, 2, 3] } } }
+  ]
+}

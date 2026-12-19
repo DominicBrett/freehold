@@ -1,0 +1,34 @@
+{
+  "name": "Trading: acceptances and offers that can no longer be honoured are dropped",
+  "description": "A responder's hand can change after accepting (the offerer's Monopoly or knight steal), and the offerer's hand can change after offering (a bank trade). The trade must not keep advertising a deal that confirmTrade will refuse.",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": { "1": { "settlements": [29] } },
+    "dev": { "0": ["monopoly", "knight"] },
+    "hands": { "0": { "timber": 4 }, "1": { "ore": 1 }, "2": { "ore": 1, "grain": 1 } },
+    "play": { "current": 0, "sub": "main", "turn": 4 }
+  },
+  "steps": [
+    { "act": { "type": "offerTrade", "give": { "timber": 1 }, "want": { "ore": 1 } } },
+    { "player": 1, "act": { "type": "respondTrade", "id": 1, "accept": true } },
+    { "player": 2, "act": { "type": "respondTrade", "id": 1, "accept": true } },
+    { "act": { "type": "playDev", "card": "monopoly", "resource": "ore" } },
+    { "expect": { "players.0.hand.ore": 2, "trade.responses": { "$eq": {} } }, "note": "neither responder can pay any more" },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 2 },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 2 },
+    { "act": "endTurn" },
+    { "set": { "hands": { "1": { "ore": 1 }, "2": { "ore": 1 } } } },
+    { "act": "roll", "dice": 2 },
+    { "act": { "type": "offerTrade", "give": { "timber": 1 }, "want": { "ore": 1 } } },
+    { "player": 1, "act": { "type": "respondTrade", "id": 2, "accept": true } },
+    { "player": 2, "act": { "type": "respondTrade", "id": 2, "accept": true } },
+    { "act": { "type": "playDev", "card": "knight" } },
+    { "act": { "type": "moveRaider", "hex": 13 }, "steal": "ore" },
+    { "expect": { "trade.responses": { "$eq": { "2": "accept" } } }, "note": "p1 lost their only ore to the steal" },
+    { "act": { "type": "confirmTrade", "id": 2, "with": 1 }, "fails": "has not accepted" },
+    { "act": { "type": "bankTrade", "give": "timber", "get": "wool" } },
+    { "expect": { "players.0.hand.timber": 0, "trade": null, "log": { "$contains": { "$match": "withdrawn" } } }, "note": "the offered timber is gone, so the offer is withdrawn" }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "name": "Building: supply limits for settlements, cities and roads",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "0": { "settlements": [5, 10, 22, 27, 53], "roads": [[53, 50], [50, 44]] },
+      "1": { "cities": [35, 40, 32, 6], "settlements": [16], "path": { "from": 16, "length": 14 } }
+    },
+    "winPoints": 15,
+    "dev": { "1": ["roadBuilding", "roadBuilding"] },
+    "hands": {
+      "0": { "timber": 1, "clay": 1, "wool": 1, "grain": 3, "ore": 3 },
+      "1": { "timber": 2, "clay": 2, "grain": 2, "ore": 3 }
+    },
+    "play": { "current": 0, "sub": "main", "turn": 6 }
+  },
+  "steps": [
+    { "expect": { "players.0.piecesLeft": { "settlement": 0, "city": 4 }, "players.1.piecesLeft": { "settlement": 4, "city": 0, "road": 1 } } },
+    { "act": { "type": "placeSettlement", "vertex": 44 }, "fails": "no settlements left" },
+    { "legal": { "excludes": [{ "type": "placeSettlement" }] } },
+    { "act": { "type": "placeCity", "vertex": 53 }, "note": "the upgraded settlement goes back to the supply" },
+    { "expect": { "players.0.piecesLeft": { "settlement": 1, "city": 3 } } },
+    { "act": { "type": "placeSettlement", "vertex": 44 } },
+    { "expect": { "players.0.piecesLeft": { "settlement": 0, "city": 3 }, "vp.0": 7 } },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 2 },
+    { "act": { "type": "placeCity", "vertex": 16 }, "fails": "no cities left" },
+    { "act": { "type": "playDev", "card": "roadBuilding" }, "note": "only one road left in the supply" },
+    { "expect": { "sub": "roadBuilding", "freeRoads": 1 } },
+    { "legal": { "types": ["endRoadBuilding", "placeRoad"] } },
+    { "act": { "type": "placeRoad", "edge": 2 } },
+    { "expect": { "sub": "main", "freeRoads": 0, "players.1.piecesLeft.road": 0, "players.1.cards": 11 }, "note": "the roll of 2 paid 2 grain to the city at vertex 6" },
+    { "act": { "type": "placeRoad", "edge": 5 }, "fails": "no roads left" },
+    { "legal": { "excludes": [{ "type": "placeRoad" }] } },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 3 },
+    { "act": "endTurn" },
+    { "act": { "type": "playDev", "card": "roadBuilding" }, "note": "current behaviour: with no roads left the card is spent with no effect" },
+    { "expect": { "sub": "roll", "freeRoads": 0, "devPlayed": true, "players.1.devCount": 0 } }
+  ]
+}

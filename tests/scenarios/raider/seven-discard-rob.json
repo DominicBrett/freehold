@@ -1,0 +1,36 @@
+{
+  "name": "Rolling 7: discards, raider move and a forced steal",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "1": { "settlements": ["13:N"] },
+      "2": { "settlements": ["13:S"] }
+    },
+    "hands": {
+      "0": { "grain": 8 },
+      "1": { "timber": 3, "clay": 3, "wool": 3 },
+      "2": { "ore": 2 }
+    },
+    "play": { "current": 0, "sub": "roll", "turn": 4 }
+  },
+  "steps": [
+    { "act": "roll", "dice": 7 },
+    { "expect": { "diceSum": 7, "sub": "discard", "discards": { "$eq": { "0": 4, "1": 4 } } } },
+    { "act": { "type": "moveRaider", "hex": 13 }, "fails": "cannot do that right now" },
+    { "player": 2, "act": { "type": "discard", "resources": { "ore": 1 } }, "fails": "do not need to discard" },
+    { "player": 1, "act": { "type": "discard", "resources": { "timber": 3 } }, "fails": "exactly 4" },
+    { "player": 1, "act": { "type": "discard", "resources": { "timber": 2, "clay": 2 } } },
+    { "expect": { "sub": "discard", "discards": { "$eq": { "0": 4 } }, "players.1.cards": 5 } },
+    { "player": 0, "act": { "type": "discard", "resources": { "grain": 4 } } },
+    { "expect": { "sub": "moveRaider" } },
+    { "act": { "type": "moveRaider", "hex": 9 }, "fails": "different tile", "note": "the raider starts on the desert (#9)" },
+    { "act": { "type": "moveRaider", "hex": 13 } },
+    { "expect": { "sub": "steal", "raider": 13 } },
+    { "legal": { "types": ["steal"], "count": 2 } },
+    { "act": { "type": "steal", "target": 2 }, "steal": "ore" },
+    { "expect": { "sub": "main", "players.0.hand": { "grain": 4, "ore": 1 }, "players.2.hand": { "ore": 1 } } },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 6, "note": "pasture 6 (#13) is blocked by the raider" },
+    { "expect": { "players.1.cards": 5, "players.2.cards": 1 } }
+  ]
+}

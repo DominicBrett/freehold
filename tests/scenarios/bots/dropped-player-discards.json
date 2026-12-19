@@ -1,0 +1,13 @@
+{
+  "name": "Bots: a bot standing in for a dropped player discards on a 7",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "hands": { "1": { "timber": 4, "clay": 3, "ore": 3 } },
+    "play": { "current": 0, "sub": "roll", "turn": 3 }
+  },
+  "steps": [
+    { "act": "roll", "dice": 7 },
+    { "bots": { "seats": [1], "until": { "sub": "moveRaider" }, "maxSteps": 1 } },
+    { "expect": { "players.1.cards": 5 } }
+  ]
+}

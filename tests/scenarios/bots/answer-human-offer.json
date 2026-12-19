@@ -1,0 +1,14 @@
+{
+  "name": "Bots: bots answer a human's trade offer, and the human can confirm",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "hands": { "0": { "timber": 3 }, "1": { "ore": 2 }, "2": { "ore": 2 } },
+    "play": { "current": 0, "sub": "main", "turn": 3 }
+  },
+  "steps": [
+    { "act": { "type": "offerTrade", "give": { "timber": 2 }, "want": { "ore": 1 } } },
+    { "bots": { "seats": [1, 2], "until": { "trade.responses": { "$len": 2 } }, "maxSteps": 2 } },
+    { "expect": { "trade.responses.1": { "$in": ["accept", "decline"] }, "trade.responses.2": { "$in": ["accept", "decline"] } } },
+    { "print": true }
+  ]
+}

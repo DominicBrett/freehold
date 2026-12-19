@@ -1,0 +1,22 @@
+{
+  "name": "Grand Road: when the holder's road is cut and two others tie, nobody holds it",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "0": { "settlements": [29], "roads": [[29, 32], [32, 41], [41, 42], [42, 38], [38, 30], [30, 25], [25, 15]] },
+      "1": { "settlements": [48], "roads": [[48, 47], [47, 42], [47, 51], [51, 50], [50, 53], [53, 52]] },
+      "2": { "settlements": [35], "roads": [[35, 36], [36, 37], [37, 33], [33, 24], [24, 23]] }
+    },
+    "hands": { "1": { "timber": 1, "clay": 1, "wool": 1, "grain": 1 }, "2": { "timber": 1, "clay": 1 } },
+    "play": { "current": 1, "sub": "main", "turn": 6 }
+  },
+  "steps": [
+    { "expect": { "roadLengths": [7, 5, 5], "longestRoad": 0 } },
+    { "act": { "type": "placeSettlement", "vertex": 42 } },
+    { "expect": { "roadLengths": [4, 5, 5], "longestRoad": null, "vp": [1, 2, 1], "log": { "$contains": "Nobody holds the Grand Road now." } } },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 2 },
+    { "act": { "type": "placeRoad", "edge": [23, 22] } },
+    { "expect": { "roadLengths.2": 6, "longestRoad": 2, "vp": [1, 2, 3] } }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "Grand Road: earned at 5 segments, lost when an opponent settles in the middle",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "0": { "settlements": [29], "roads": [[29, 32], [32, 41], [41, 42], [42, 38]] },
+      "1": { "settlements": [48], "roads": [[48, 47], [47, 42]] }
+    },
+    "hands": { "0": { "timber": 1, "clay": 1 }, "1": { "timber": 1, "clay": 1, "wool": 1, "grain": 1 } },
+    "play": { "current": 0, "sub": "main", "turn": 6 }
+  },
+  "steps": [
+    { "expect": { "roadLengths": [4, 2], "longestRoad": null, "vp": [1, 1] } },
+    { "act": { "type": "placeRoad", "edge": [38, 30] } },
+    { "expect": { "roadLengths": [5, 2], "longestRoad": 0, "vp": [3, 1], "eventTypes": { "$contains": "award" } } },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 2 },
+    { "legal": { "includes": [{ "type": "placeSettlement", "vertex": 42 }] } },
+    { "act": { "type": "placeSettlement", "vertex": 42 } },
+    { "expect": { "roadLengths": [3, 2], "longestRoad": null, "vp": [1, 2] } }
+  ]
+}

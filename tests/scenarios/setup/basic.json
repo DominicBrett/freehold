@@ -1,0 +1,30 @@
+{
+  "name": "Setup: snake order, distance rule, second-settlement resources",
+  "description": "Two players place their opening pieces by hand on the seed-1 board (run `npm run harness -- board --seed 1` to see it).",
+  "game": { "players": 2, "seed": 1 },
+  "steps": [
+    { "expect": { "phase": "setup", "sub": "setupSettlement", "current": 0 } },
+    { "player": 1, "act": { "type": "placeSettlement", "vertex": 42 }, "fails": "not your turn" },
+    { "act": { "type": "placeSettlement", "vertex": "13:N" }, "note": "vertex 29: fields 12, desert, pasture 6" },
+    { "expect": { "sub": "setupRoad", "players.0.cards": 0 } },
+    { "act": { "type": "placeRoad", "edge": [41, 42] }, "fails": "must touch your new settlement" },
+    { "act": { "type": "placeRoad", "edge": [29, 32] } },
+    { "expect": { "current": 1, "sub": "setupSettlement" } },
+    { "act": { "type": "placeSettlement", "vertex": 32 }, "fails": "cannot settle there", "note": "32 is next to 29" },
+    { "act": { "type": "placeSettlement", "vertex": 42 } },
+    { "act": { "type": "placeRoad", "edge": [42, 47] } },
+    { "expect": { "current": 1, "sub": "setupSettlement" }, "note": "snake order: p1 places again" },
+    { "act": { "type": "placeSettlement", "vertex": "0:N" }, "note": "vertex 5 borders only forest 11" },
+    { "expect": { "players.1.hand": { "timber": 1 }, "players.1.cards": 1 } },
+    { "act": { "type": "placeRoad", "edge": ["0:N", "0:NW"] } },
+    { "expect": { "current": 0 } },
+    { "act": { "type": "placeSettlement", "vertex": "18:S" }, "note": "vertex 53 borders only mountains 6" },
+    { "act": { "type": "placeRoad", "edge": [53, 52] } },
+    { "expect": {
+        "phase": "play", "sub": "roll", "current": 0, "turn": 1,
+        "players.0.hand": { "ore": 1, "grain": 0, "wool": 0 },
+        "vp": [2, 2],
+        "players.0.piecesLeft": { "settlement": 3, "road": 13 }
+    } }
+  ]
+}

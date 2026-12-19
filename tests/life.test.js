@@ -1,0 +1,229 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Group } from 'three';
+import { GEO, edgeBetween, generateMap, makeRng } from '../src/game/board.js';
+import { applyAction, createGame, redactFor } from '../src/game/rules.js';
+import { Wildlife, huntingGrounds } from '../src/render/life.js';
+import { Traders, tradeRoutes, roadPoint } from '../src/render/trade.js';
+import { TOP } from '../src/render/geo.js';
+
+const roadsFor = (ids) => Object.fromEntries(ids.map((id) => [id, 0]));
+const cities = (...ids) => Object.fromEntries(ids.map((id, i) => [id, { type: 'city', owner: i % 3 }]));
+const chain = [37, 45, 46, 43, 44, 41, 42, 38, 39];
+const roadIds = chain.slice(1).map((v, i) => edgeBetween(chain[i], v));
+
+test('road traffic needs two distinct towns with an unbroken connection', () => {
+  const ring = GEO.hexes[9];
+  const roads = roadsFor(ring.edges);
+  assert.deepEqual(tradeRoutes(roads, {}), []);
+  const start = cities(ring.vertices[0]);
+  assert.deepEqual(tradeRoutes(roads, start), []);
+  const mixed = { ...start, [ring.vertices[3]]: { type: 'settlement' } };
+  assert.equal(tradeRoutes(roads, mixed).length, 1);
+  assert.deepEqual(tradeRoutes(roads, mixed, true), []);
+  assert.deepEqual(tradeRoutes(roadsFor(roadIds.filter((e) => e !== roadIds[2])), cities(37, 39)), []);
+  const [loopRoute] = tradeRoutes(roads, cities(ring.vertices[0], ring.vertices[3]));
+  assert.equal(loopRoute.length, 4);
+  assert.equal(new Set(loopRoute).size, 4);
+});
+
+test('the first connected setup settlements dispatch a wagon and herd in the player view', () => {
+  const rng = makeRng(45);
+  const players = [{ name: 'A' }, { name: 'B' }];
+  let state = createGame({ players, seed: 45, startingPlayer: 0, rng });
+  const traders = new Traders(new Group());
+  function place(action) {
+    state = applyAction(state, state.current, action, rng);
+    traders.sync(redactFor(state, 0));
+  }
+  place({ type: 'placeSettlement', vertex: 47 });
+  place({ type: 'placeRoad', edge: 68 });
+  place({ type: 'placeSettlement', vertex: 50 });
+  assert.equal(traders.trips.length, 0);
+  place({ type: 'placeRoad', edge: 67 });
+  assert.equal(traders.trips.length, 1);
+  const { path, wagon, herd } = traders.trips[0];
+  assert.deepEqual(path, [47, 51, 50]);
+  const actors = [...wagon.members, ...herd.members];
+  const start = actors.map(({ root }) => {
+    assert.ok(root.visible && root.scale.x > 0.8);
+    return root.position.clone();
+  });
+  traders.update(0.5);
+  actors.forEach(({ root }, i) => assert.ok(root.position.distanceTo(start[i]) > 0.04));
+
+  const view = redactFor(state, 0);
+  traders.citiesOnly = true;
+  traders.sync(view);
+  assert.equal(traders.trips.length, 0);
+  traders.citiesOnly = false;
+  traders.sync(view);
+  assert.equal(traders.trips.length, 1);
+  traders.reset();
+});
+
+test('upgrades preserve traffic and enable city-only routes once both ends qualify', () => {
+  const state = { roads: roadsFor(roadIds), buildings: cities(37, 39) };
+  state.buildings[37].type = 'settlement';
+  const traders = new Traders(new Group());
+  traders.sync(state);
+  const trip = traders.trips[0];
+  traders.update(1);
+  const distance = trip.distance;
+  state.buildings[37].type = 'city';
+  traders.sync(state);
+  traders.citiesOnly = true;
+  traders.sync(state);
+  assert.equal(traders.trips[0], trip);
+  assert.equal(trip.distance, distance);
+  traders.reset();
+});
+
+test('city traffic crosses intermediate cities and settlements, ignoring dangling branches', () => {
+  const buildings = { ...cities(37, 44, 39), 46: { owner: 1, type: 'settlement' } };
+  const roads = roadsFor([...roadIds, 49, 69]);
+  roads[roadIds[2]] = 1;
+  assert.deepEqual(tradeRoutes(roads, buildings), [chain]);
+  for (let i = 1; i < chain.length - 1; i++) {
+    const vertex = GEO.vertices[chain[i]];
+    const middle = roadPoint(chain, i, buildings);
+    assert.ok(Math.hypot(middle.x - vertex.x, middle.z - vertex.y) < 0.06);
+    assert.ok(Math.abs(middle.y - TOP - (buildings[chain[i]] ? 0.063 : 0.025)) < 0.001);
+    const before = roadPoint(chain, i - 0.001, buildings),
+      after = roadPoint(chain, i + 0.001, buildings);
+    assert.ok(Math.cos(after.yaw - before.yaw) > 0.999);
+  }
+});
+
+test('a connected network of cities produces only valid, simple road paths', () => {
+  const roads = roadsFor(GEO.edges.map((e) => e.id));
+  const buildings = cities(0, 7, 14, 19, 27, 32, 33, 35, 37, 39, 44, 46, 53);
+  const routes = tradeRoutes(roads, buildings);
+  const reached = new Set();
+  for (const path of routes) {
+    assert.ok(path.length > 1);
+    assert.ok(buildings[path[0]] && buildings[path.at(-1)]);
+    assert.equal(new Set(path).size, path.length);
+    for (const [i, v] of path.entries()) {
+      reached.add(v);
+      if (i) assert.equal(roads[edgeBetween(path[i - 1], v)], 0);
+    }
+  }
+  assert.ok(Object.keys(buildings).every((id) => reached.has(Number(id))));
+});
+
+test('caravans follow the same path around bends, survive updates and retire on disconnection', () => {
+  const state = { roads: roadsFor(roadIds), buildings: cities(37, 44, 39) };
+  const original = structuredClone(state);
+  const traders = new Traders(new Group());
+  traders.sync(state);
+  assert.equal(traders.trips.length, 1);
+  const trip = traders.trips[0];
+  assert.equal(trip.wagon.members.length, 2);
+  assert.equal(trip.herd.members.length, 4);
+  const horse = trip.wagon.members[0].root;
+  const start = horse.position.clone();
+  traders.update(0.5);
+  traders.sync(structuredClone(state));
+  assert.equal(traders.trips[0], trip);
+  assert.ok(start.distanceTo(horse.position) > 0.04);
+  let cityCrossings = new Set();
+  for (let i = 0; i < 1800; i++) {
+    traders.update(0.05);
+    for (const [party, lag] of [
+      [trip.wagon, 0],
+      [trip.herd, trip.gap],
+    ]) {
+      for (const m of party.members) {
+        if (!m.root.visible) continue;
+        const d = trip.distance - lag - m.offset;
+        const p = roadPoint(trip.path, d, state.buildings);
+        const { x, y, z } = m.root.position;
+        assert.ok(Math.hypot(x - p.x, z - p.z) < 0.026);
+        assert.ok(y > TOP && Number.isFinite(m.root.rotation.y));
+        if (Math.abs(d - 4) < 0.03) cityCrossings.add(m);
+      }
+    }
+  }
+  assert.equal(cityCrossings.size, 6);
+  assert.equal(trip.path[0], 39);
+  assert.deepEqual(original, state);
+  traders.sync({ ...state, roads: {} });
+  assert.equal(traders.group.children.length, 0);
+  assert.equal(traders.trips.length, 0);
+});
+
+test('a fork alternates service without sending two convoys down a shared road', () => {
+  const traders = new Traders(new Group());
+  traders.sync({ roads: roadsFor([...roadIds, 49, 37]), buildings: cities(37, 39, 29) });
+  assert.ok(traders.routes.length >= 2);
+  const seen = new Set();
+  for (let i = 0; i < 10; i++) {
+    const ids = traders.trips.flatMap((t) => t.route.edges);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const trip of traders.trips) {
+      seen.add(trip.key);
+      trip.distance = trip.length + trip.gap + 0.9;
+    }
+    traders.update(0.05);
+  }
+  assert.equal(seen.size, traders.routes.length);
+  traders.reset();
+  assert.equal(traders.group.children.length, 0);
+});
+
+test('only forest edges adjoining pasture can start a hunt', () => {
+  for (let seed = 1; seed < 30; seed++) {
+    const board = generateMap(seed);
+    const expected = GEO.edges.filter(
+      (e) =>
+        e.hexes.length === 2 &&
+        e.hexes
+          .map((id) => board.hexes[id].terrain)
+          .sort()
+          .join() === 'forest,pasture',
+    );
+    const pairs = huntingGrounds(board);
+    assert.equal(pairs.length, expected.length);
+    for (const { field, forest } of pairs) {
+      assert.ok(GEO.hexes[field].neighbors.includes(forest));
+      assert.equal(board.hexes[field].terrain, 'pasture');
+      assert.equal(board.hexes[forest].terrain, 'forest');
+    }
+  }
+});
+
+test('a hunt temporarily removes one sheep, retreats and leaves gameplay untouched', () => {
+  const board = { seed: 23, hexes: GEO.hexes.map(() => ({ terrain: 'fields' })) };
+  board.hexes[9].terrain = 'pasture';
+  const heights = GEO.hexes.map(() => ({ height: () => TOP }));
+  const safe = new Wildlife(new Group(), board, heights, assert.fail);
+  safe.nextHunt = 0;
+  safe.update(1, 0.05);
+  assert.equal(safe.bear.root.visible, false);
+  board.hexes[GEO.hexes[9].neighbors[0]].terrain = 'forest';
+  const original = structuredClone(board);
+  let strikes = 0;
+  const wild = new Wildlife(new Group(), board, heights, () => strikes++);
+  const flock = wild.herds.get(9);
+  const count = () => flock.filter((a) => a.root.visible).length;
+  let t = 0;
+  function advance(seconds) {
+    for (let i = 0; i < seconds * 20; i++) wild.update((t += 0.05), 0.05);
+  }
+  advance(1);
+  const positions = flock.map((a) => a.root.position.clone());
+  advance(6);
+  assert.ok(flock.some((a, i) => a.root.position.distanceTo(positions[i]) > 0.05));
+  wild.nextHunt = 0;
+  advance(1);
+  assert.equal(wild.bear.root.visible, true);
+  advance(5);
+  assert.equal(count(), 4);
+  assert.equal(strikes, 1);
+  advance(5);
+  assert.equal(wild.bear.root.visible, false);
+  advance(20);
+  assert.equal(count(), 5);
+  assert.deepEqual(original, board);
+});

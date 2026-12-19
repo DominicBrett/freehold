@@ -1,0 +1,28 @@
+{
+  "name": "Development cards: timing, victory points, Monopoly and Year of Plenty",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "dev": { "0": ["university"], "1": ["monopoly"] },
+    "deckTop": ["yearOfPlenty"],
+    "hands": { "0": { "wool": 1, "grain": 1, "ore": 1 }, "2": { "wool": 3 } },
+    "play": { "current": 0, "sub": "main", "turn": 5 }
+  },
+  "steps": [
+    { "expect": { "deck": 23, "vp.0": 1, "players.0.publicVP": 0 } },
+    { "act": "buyDev" },
+    { "expect": { "players.0.dev": ["university", "yearOfPlenty"], "players.0.cards": 0, "deck": 22, "bank.ore": 19 } },
+    { "act": { "type": "playDev", "card": "yearOfPlenty", "resources": ["ore", "ore"] }, "fails": "no playable card", "note": "bought this turn" },
+    { "act": { "type": "playDev", "card": "university" }, "fails": "no playable card", "note": "VP cards are never played" },
+    { "expect": { "players.0.playable": [] } },
+    { "act": "endTurn" },
+    { "act": { "type": "playDev", "card": "monopoly", "resource": "wool" } },
+    { "expect": { "sub": "roll", "players.1.hand.wool": 3, "players.2.cards": 0, "eventTypes": { "$contains": "monopoly" } } },
+    { "act": "roll", "dice": 2 },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 2 },
+    { "act": "endTurn" },
+    { "expect": { "current": 0, "turn": 8, "players.0.playable": ["yearOfPlenty"] } },
+    { "act": { "type": "playDev", "card": "yearOfPlenty", "resources": ["ore", "grain"] } },
+    { "expect": { "sub": "roll", "devPlayed": true, "players.0.hand": { "ore": 1, "grain": 1 }, "players.0.dev": ["university"] } }
+  ]
+}

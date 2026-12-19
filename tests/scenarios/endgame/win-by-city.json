@@ -1,0 +1,17 @@
+{
+  "name": "Winning: reaching 10 points on your own turn ends the game",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "pieces": { "0": { "cities": [5, 53, 22], "settlements": [35, 40] } },
+    "dev": { "0": ["chapel"] },
+    "hands": { "0": { "grain": 2, "ore": 3 } },
+    "play": { "current": 0, "sub": "main", "turn": 9 }
+  },
+  "steps": [
+    { "expect": { "vp": [9, 0], "players.0.publicVP": 8, "phase": "play" } },
+    { "act": { "type": "placeCity", "vertex": 35 } },
+    { "expect": { "phase": "ended", "winner": 0, "vp.0": 10, "eventTypes": { "$contains": "win" } } },
+    { "act": "endTurn", "fails": "game is over" },
+    { "player": 1, "act": "roll", "fails": "game is over" }
+  ]
+}

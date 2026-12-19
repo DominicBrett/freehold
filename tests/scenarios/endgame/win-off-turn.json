@@ -1,0 +1,23 @@
+{
+  "name": "Winning off-turn: points gained on someone else's turn win at the start of your own",
+  "description": "p0 cuts p2's road, which hands the Grand Road to p1. p1 reaches 10 points (counting a hidden chapel card) during p0's turn, but only wins when their own turn begins.",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "0": { "settlements": [48], "roads": [[48, 47], [47, 42]] },
+      "1": { "settlements": [35], "cities": [5, 10, 53], "roads": [[35, 36], [36, 37], [37, 33], [33, 24], [24, 23]] },
+      "2": { "settlements": [29], "roads": [[29, 32], [32, 41], [41, 42], [42, 38], [38, 30], [30, 25], [25, 15]] }
+    },
+    "dev": { "1": ["chapel"] },
+    "hands": { "0": { "timber": 1, "clay": 1, "wool": 1, "grain": 1 } },
+    "play": { "current": 0, "sub": "main", "turn": 7 }
+  },
+  "steps": [
+    { "expect": { "longestRoad": 2, "vp": [1, 8, 3], "players.1.publicVP": 7 } },
+    { "act": { "type": "placeSettlement", "vertex": 42 } },
+    { "expect": { "longestRoad": 1, "roadLengths": [2, 5, 4], "vp": [2, 10, 1], "phase": "play", "winner": null, "view.0.players.1.vpCards": 0 } },
+    { "act": "endTurn" },
+    { "expect": { "phase": "ended", "winner": 1, "current": 1, "eventTypes": ["turn", "win"] } },
+    { "player": 1, "act": "roll", "fails": "game is over" }
+  ]
+}
