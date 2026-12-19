@@ -32,7 +32,7 @@ To uninstall, open **Settings → Apps** in Windows, find **FREEHOLD** and click
 
 ### Exploring the island
 
-- Drag with the left mouse button to rotate, drag with the right to pan, and scroll to zoom. **Home** returns to the overview.
+- **W A S D** or the arrow keys move the camera around the island. Drag with the left mouse button to rotate, drag with the right to pan, and scroll to zoom. **Home** returns to the overview.
 - Press **H** or select the eye button for a scenic view without the HUD or tile labels. Press **H** again or **Esc** to return. The HUD also returns when your turn begins.
 - Hover over a marked settlement site to preview the neighboring resources, production numbers and harbor rate.
 - In **Settings**, select **Performance** to disable dynamic shadows and reduce resolution on high-density screens.

@@ -343,7 +343,7 @@ function showRules() {
       <ul><li><b>Grand Road</b>: the first player with a continuous road of 5 or more segments. Another player takes it only by building a longer one. An opponent's settlement placed on your road breaks it.</li>
       <li><b>Mightiest Guard</b>: the first player to play 3 Knights. Another player takes it only by playing more.</li></ul>
       <h3>Controls</h3>
-      <ul><li>Left-drag rotates, right-drag pans, and the mouse wheel zooms. Press <b>Home</b> to reset the camera or <b>H</b> to enjoy the scenery.</li>
+      <ul><li><b>W A S D</b> or the arrow keys move the camera. Left-drag rotates, right-drag pans, and the mouse wheel zooms. Press <b>Home</b> to reset the camera or <b>H</b> to enjoy the scenery.</li>
       <li>Shortcuts: <b>R</b> roll · <b>1–4</b> build road, settlement, city, card · <b>T</b> trade · <b>E</b> end turn · <b>Esc</b> cancel.</li></ul>
     </div>
     <div class="actions"><button class="btn" data-close>Got it</button></div>`, { wide: true });
@@ -1326,20 +1326,30 @@ function showTrade() {
         if (!v || v.current !== i || v.sub !== 'main') return close();
         const hand = v.players[i].hand;
         const ratios = tradeRatios(v, i);
+        // How the hand changes if the trade on screen goes through.
+        const delta = emptyH();
+        if (tab === 'bank') {
+          if (give) delta[give] -= ratios[give];
+          if (get) delta[get] += 1;
+        } else {
+          for (const r of RESOURCES) delta[r] = offer.want[r] - offer.give[r];
+        }
         let body = `<h2>Trade</h2>
-          <div class="tabbar"><div class="t ${tab === 'bank' ? 'on' : ''}" data-tab="bank">Bank & harbors</div><div class="t ${tab === 'players' ? 'on' : ''}" data-tab="players">Players</div></div>`;
+          <div class="tabbar"><div class="t ${tab === 'bank' ? 'on' : ''}" data-tab="bank">Bank & harbors</div><div class="t ${tab === 'players' ? 'on' : ''}" data-tab="players">Players</div></div>
+          ${tradeHandBar(hand, delta)}`;
         if (tab === 'bank') {
           body += `<div class="trade-grid">
             <div><label class="field">You give</label><div class="res-picker">${RESOURCES.map((r) => `
-              <div class="rp click ${give === r ? 'sel' : ''} ${hand[r] < ratios[r] ? 'dis' : ''}" data-give="${r}"><div class="ic">${resIcon(r)}</div><div class="n">${hand[r]}</div><div class="ratio">${ratios[r]}:1</div></div>`).join('')}</div></div>
+              <div class="rp click ${give === r ? 'sel' : ''} ${hand[r] < ratios[r] ? 'dis' : ''}" data-give="${r}" title="${hand[r] < ratios[r] ? `You need ${ratios[r]} ${RESOURCE_INFO[r].name} to trade` : `Give ${ratios[r]} ${RESOURCE_INFO[r].name}`}"><div class="ic">${resIcon(r)}</div><div class="nm">${RESOURCE_INFO[r].name}</div><div class="ratio">${ratios[r]} for 1</div><div class="sub">you have ${hand[r]}</div></div>`).join('')}</div></div>
             <div><label class="field">You receive</label><div class="res-picker">${RESOURCES.map((r) => `
-              <div class="rp click ${get === r ? 'sel' : ''} ${v.bank[r] < 1 || r === give ? 'dis' : ''}" data-get="${r}"><div class="ic">${resIcon(r)}</div><div class="n">${v.bank[r]}</div><div class="ratio">bank</div></div>`).join('')}</div></div>
+              <div class="rp click ${get === r ? 'sel' : ''} ${v.bank[r] < 1 || r === give ? 'dis' : ''}" data-get="${r}" title="Get 1 ${RESOURCE_INFO[r].name}"><div class="ic">${resIcon(r)}</div><div class="nm">${RESOURCE_INFO[r].name}</div><div class="ratio">get 1</div><div class="sub">${v.bank[r]} in bank</div></div>`).join('')}</div></div>
           </div>
           <div class="actions"><button class="btn secondary" data-close>Close</button><button class="btn" data-bank ${give && get ? '' : 'disabled'}>${!give && !get ? 'Choose resources' : 'Trade'} ${give ? `${ratios[give]} ${resIcon(give)}` : ''} ${give || get ? '→' : ''} ${get ? `1 ${resIcon(get)}` : ''}</button></div>`;
         } else {
           const picker = (side, limit) => `<div class="res-picker">${RESOURCES.map((r) => `
-            <div class="rp ${offer[side][r] ? 'sel' : ''}"><div class="ic">${resIcon(r)}</div><div class="n">${offer[side][r]}</div>
-            <div class="pm"><button data-side="${side}" data-r="${r}" data-d="-1">−</button><button data-side="${side}" data-r="${r}" data-d="1" ${limit && offer[side][r] >= limit[r] ? 'disabled' : ''}>+</button></div></div>`).join('')}</div>`;
+            <div class="rp ${offer[side][r] ? 'sel' : ''} ${limit && !limit[r] ? 'none' : ''}"><div class="ic">${resIcon(r)}</div><div class="n">${offer[side][r]}</div>
+            ${limit ? `<div class="sub">of ${limit[r]} you have</div>` : `<div class="sub">${RESOURCE_INFO[r].name}</div>`}
+            <div class="pm"><button data-side="${side}" data-r="${r}" data-d="-1" ${offer[side][r] ? '' : 'disabled'}>−</button><button data-side="${side}" data-r="${r}" data-d="1" ${limit && offer[side][r] >= limit[r] ? 'disabled' : ''}>+</button></div></div>`).join('')}</div>`;
           const valid = handTotal(offer.give) > 0 && handTotal(offer.want) > 0 && !RESOURCES.some((r) => offer.give[r] && offer.want[r]);
           body += `<label class="field">You give (from your hand)</label>${picker('give', hand)}
             <label class="field">You want</label>${picker('want', null)}
@@ -1374,6 +1384,20 @@ function showTrade() {
 
 function emptyH() {
   return { timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 };
+}
+
+// The player's hand, always on show while trading, with the result of the trade being set up.
+function tradeHandBar(hand, delta) {
+  const changed = RESOURCES.some((r) => delta[r]);
+  return `<div class="trade-hand">
+    <span class="lbl">${changed ? 'Your hand after trade' : 'Your hand'}</span>
+    ${RESOURCES.map((r) => {
+      const d = delta[r];
+      return `<div class="th ${d < 0 ? 'loss' : d > 0 ? 'gain' : ''} ${hand[r] || d ? '' : 'zero'}" title="${RESOURCE_INFO[r].name}: you have ${hand[r]}${d ? `, ${hand[r] + d} after this trade` : ''}">
+        ${resIcon(r)}<b>${hand[r]}</b>${d ? `<span class="arrow">→</span><b class="after">${hand[r] + d}</b>` : ''}</div>`;
+    }).join('')}
+    <span class="total">${handTotal(hand)} cards</span>
+  </div>`;
 }
 
 // ----- dev cards ----------------------------------------------------------------
@@ -1557,6 +1581,42 @@ function confetti() {
 }
 
 // ----- keyboard ----------------------------------------------------------------------
+// WASD and the arrow keys pan the camera while held. Physical key codes, so the
+// same keys work on any keyboard layout.
+const PAN_KEYS = {
+  KeyW: [0, 1], ArrowUp: [0, 1],
+  KeyS: [0, -1], ArrowDown: [0, -1],
+  KeyA: [-1, 0], ArrowLeft: [-1, 0],
+  KeyD: [1, 0], ArrowRight: [1, 0],
+};
+const heldPan = new Set();
+function syncPan() {
+  let x = 0, y = 0;
+  for (const k of heldPan) { x += PAN_KEYS[k][0]; y += PAN_KEYS[k][1]; }
+  board.setPanInput(Math.sign(x), Math.sign(y));
+}
+function releasePan() {
+  if (!heldPan.size) return;
+  heldPan.clear();
+  syncPan();
+}
+window.addEventListener('keydown', (e) => {
+  const k = e.code;
+  if (!(k in PAN_KEYS) || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (app.screen !== 'game' || modalRoot.children.length) return;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  e.preventDefault();
+  heldPan.add(k);
+  syncPan();
+});
+window.addEventListener('keyup', (e) => {
+  if (heldPan.delete(e.code)) syncPan();
+});
+window.addEventListener('blur', releasePan);
+// Typing in chat or opening a dialog stops any panning in progress.
+window.addEventListener('focusin', (e) => { if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) releasePan(); });
+new MutationObserver(() => { if (modalRoot.children.length) releasePan(); }).observe(modalRoot, { childList: true });
+
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && modalRoot.lastElementChild) {
     modalRoot.lastElementChild.dismiss?.();

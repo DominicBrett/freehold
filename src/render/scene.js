@@ -954,6 +954,29 @@ export class BoardView {
     });
   }
 
+  // Keyboard panning: x is right (+) / left (-), y is forward (+) / back (-), relative to the view.
+  setPanInput(x, y) {
+    this.panInput = { x, y };
+  }
+
+  applyKeyboardPan(dt) {
+    const p = this.panInput;
+    if (!p || (!p.x && !p.y) || !this.controls.enabled) return;
+    const forward = this.controls.target.clone().sub(this.camera.position);
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-6) return;
+    forward.normalize();
+    const right = new THREE.Vector3(-forward.z, 0, forward.x);
+    // Scale with zoom so the island moves at the same speed on screen at any distance.
+    const step = this.controls.getDistance() * 0.5 * dt;
+    const move = forward.multiplyScalar(p.y).add(right.multiplyScalar(p.x));
+    if (move.lengthSq() > 1) move.normalize();
+    const before = this.controls.target.clone();
+    this.controls.target.addScaledVector(move, step);
+    this.clampPan();
+    this.camera.position.add(this.controls.target.clone().sub(before));
+  }
+
   zoom(direction) {
     const target = this.controls.target;
     const offset = this.camera.position.clone().sub(target);
@@ -1011,6 +1034,7 @@ export class BoardView {
         m.scale.set(s, s, s);
       }
     }
+    this.applyKeyboardPan(dt);
     this.controls.update();
     const distance = this.controls.getDistance();
     for (const sign of this.labels) {

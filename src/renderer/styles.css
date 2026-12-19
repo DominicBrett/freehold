@@ -397,6 +397,21 @@ input[type=range] { width: 100%; accent-color: var(--gold2); }
 .inspect b { color: var(--gold); float: right; margin-left: 18px; }
 [data-key="trade"] .res-picker .rp { min-height: 108px; justify-content: center; gap: 6px; }
 [data-key="trade"] .pm button { width: 30px; height: 28px; background: #ffffff14; }
+[data-key="trade"] .pm button:disabled { opacity: .35; cursor: default; }
+[data-key="trade"] .res-picker .rp .nm { font-weight: 700; font-size: 13px; }
+[data-key="trade"] .res-picker .rp .sub { font-size: 11px; opacity: .75; }
+[data-key="trade"] .res-picker .rp.none { opacity: .57; }
+.trade-hand { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 12px; margin-bottom: 8px; border-radius: 10px; background: #00000030; border: 1px solid var(--line); }
+.trade-hand .lbl { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--gold); margin-right: 4px; }
+.trade-hand .th { display: flex; align-items: center; gap: 5px; padding: 3px 9px 3px 4px; border-radius: 999px; background: #ffffff0f; font-size: 16px; }
+.trade-hand .th .goods { width: 28px; }
+.trade-hand .th.zero { opacity: .5; }
+.trade-hand .th.loss { box-shadow: 0 0 0 1px var(--bad); }
+.trade-hand .th.gain { box-shadow: 0 0 0 1px var(--good); }
+.trade-hand .th.loss .after { color: var(--bad); }
+.trade-hand .th.gain .after { color: var(--good); }
+.trade-hand .th .arrow { font-size: 12px; opacity: .6; }
+.trade-hand .total { margin-left: auto; font-size: 12px; opacity: .7; }
 .seat .nm, .seats h2 { overflow-wrap: anywhere; }
 .btn .goods { vertical-align: middle; }
 .hud:has(.dice-wrap:not(.hidden)) .hint-bar { bottom: 230px; }
