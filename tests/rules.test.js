@@ -6,7 +6,7 @@ import {
   validSettlementSpots, piecesUsed,
 } from '../src/game/rules.js';
 import { botAction } from '../src/game/bot.js';
-import { RESOURCES, TERRAIN_POOL, NUMBER_POOL, handTotal } from '../src/game/constants.js';
+import { RESOURCES, TERRAIN_POOL, NUMBER_POOL, handTotal, DEV_DECK, DEV_INFO, isVPCard } from '../src/game/constants.js';
 
 const P = (n) => Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: 'c' + i, avatar: i, isBot: true }));
 
@@ -326,7 +326,7 @@ test('largest army needs 3 and must be exceeded to take it', () => {
 test('redaction hides other hands and dev cards', () => {
   const s = setupGame();
   s.players[1].hand.ore = 3;
-  s.players[1].dev = [{ type: 'vp', turn: 0 }];
+  s.players[1].dev = [{ type: 'library', turn: 0 }];
   const v = redactFor(s, 0);
   assert.equal(v.players[1].hand, null);
   assert.equal(v.players[1].handCount, 3);
@@ -377,4 +377,23 @@ test('hundreds of simulated bot games finish legally', () => {
     assert.equal(s.phase, 'ended', `game ${g} did not finish (${steps} steps)`);
     assert.ok(totalVP(s, s.winner) >= s.winPoints);
   }
+});
+
+test('development deck: 14 knights, 6 progress, 5 distinct victory point cards', () => {
+  assert.equal(DEV_DECK.length, 25);
+  const by = (k) => DEV_DECK.filter((t) => DEV_INFO[t].kind === k);
+  assert.equal(by('knight').length, 14);
+  assert.equal(by('progress').length, 6);
+  for (const t of ['roadBuilding', 'yearOfPlenty', 'monopoly']) assert.equal(DEV_DECK.filter((x) => x === t).length, 2);
+  const vps = by('vp');
+  assert.deepEqual([...new Set(vps)].sort(), ['chapel', 'greatHall', 'library', 'market', 'university']);
+  for (const t of Object.keys(DEV_INFO)) assert.equal(DEV_DECK.filter((x) => x === t).length, DEV_INFO[t].count);
+});
+
+test('each victory point card counts 1 VP', () => {
+  let s = createGame({ players: P(2), seed: 7 });
+  const before = totalVP(s, 0);
+  s.players[0].dev = ['university', 'chapel'].map((type) => ({ type, turn: 0 }));
+  assert.ok(isVPCard('chapel'));
+  assert.equal(totalVP(s, 0), before + 2);
 });

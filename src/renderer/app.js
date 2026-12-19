@@ -2,7 +2,7 @@
 import { BoardView, colorHex } from '../render/scene.js';
 import { generateMap, GEO } from '../game/board.js';
 import {
-  RESOURCES, RESOURCE_INFO, COSTS, DEV_INFO, PLAYER_COLORS, handTotal,
+  RESOURCES, RESOURCE_INFO, COSTS, DEV_INFO, DEV_KINDS, PLAYER_COLORS, handTotal, isVPCard,
 } from '../game/constants.js';
 import {
   validSettlementSpots, validRoadSpots, validCitySpots, validRaiderHexes, stealTargets,
@@ -11,6 +11,7 @@ import {
 import { Directory, HostSession, ClientSession } from '../net/session.js';
 import { avatarSVG, AVATARS, AVATAR_COUNT } from '../ui/avatars.js';
 import { audio } from '../audio/audio.js';
+import { devCardHTML } from '../ui/cards.js';
 
 const VERSION = '1.0.0';
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -138,7 +139,7 @@ setTimeout(() => { try { audio.ensure(); if (audio.ctx?.state === 'running') aud
 
 // global UI sounds
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('button, .abtn, .lobby-item, .opt, .sw, .rp.click, .steal-opt, .dcard, .tab, .t');
+  const b = e.target.closest('button, .abtn, .lobby-item, .opt, .sw, .rp.click, .steal-opt, .devcard, .tab, .t');
   if (b && !b.disabled && !b.dataset.nosound) audio.play('click');
 });
 
@@ -317,18 +318,19 @@ function showRules() {
         <span class="e">${costHTML(COSTS.road)}</span><span><b>Road</b>: must connect to your road or building</span>
         <span class="e">${costHTML(COSTS.settlement)}</span><span><b>Settlement</b> (1 VP): must connect to your road and be at least 2 edges from any building</span>
         <span class="e">${costHTML(COSTS.city)}</span><span><b>City</b> (2 VP): upgrades one of your settlements</span>
-        <span class="e">${costHTML(COSTS.dev)}</span><span><b>Progress card</b>: a random card from the deck</span>
+        <span class="e">${costHTML(COSTS.dev)}</span><span><b>Development card</b>: a random card from the deck</span>
       </div>
       <h3>Rolling a 7: the Raider</h3>
       <ul><li>Anyone holding more than 7 cards discards half of them, rounded down.</li>
       <li>The roller moves the Raider to a new tile. That tile produces nothing until the Raider leaves.</li>
       <li>The roller then steals 1 random card from a player with a building on that tile.</li></ul>
-      <h3>Progress cards (25)</h3>
-      <ul>${Object.entries(DEV_INFO).map(([k, d]) => `<li><span class="emoji">${d.icon}</span> <b>${d.name}</b> ×${{ knight: 14, vp: 5, roadBuilding: 2, yearOfPlenty: 2, monopoly: 2 }[k]}: ${d.text}</li>`).join('')}</ul>
-      <p>You may play one progress card per turn, even before rolling, but never on the turn you bought it. Monuments are never played; they count automatically.</p>
+      <h3>Development cards (25)</h3>
+      ${Object.entries(DEV_KINDS).map(([kind, k]) => `<p style="margin:8px 0 2px"><b>${k.name} cards: ${k.total} total</b></p>
+      <ul>${Object.entries(DEV_INFO).filter(([, d]) => d.kind === kind).map(([, d]) => `<li><span class="emoji">${d.icon}</span> <b>${d.name}</b> ×${d.count}: ${d.text}</li>`).join('')}</ul>`).join('')}
+      <p>You may play one Knight or Progress card per turn, even before rolling, but never on the turn you bought it. Victory Point cards are never played; they count automatically and are revealed when they win you the game.</p>
       <h3>Special awards (2 VP each)</h3>
       <ul><li><b>Grand Road</b>: the first player with a continuous road of 5 or more segments. Another player takes it only by building a longer one. An opponent's settlement placed on your road breaks it.</li>
-      <li><b>Mightiest Guard</b>: the first player to play 3 Wardens. Another player takes it only by playing more.</li></ul>
+      <li><b>Mightiest Guard</b>: the first player to play 3 Knights. Another player takes it only by playing more.</li></ul>
       <h3>Controls</h3>
       <ul><li>Left-drag rotates, right-drag pans, and the mouse wheel zooms.</li>
       <li>Shortcuts: <b>R</b> roll · <b>1–4</b> build road, settlement, city, card · <b>T</b> trade · <b>E</b> end turn · <b>Esc</b> cancel.</li></ul>
@@ -715,6 +717,7 @@ function showGame() {
         <div class="hand panel" data-hand></div>
         <div class="actions panel" data-actions></div>
       </div>
+      <div class="devhand" data-devhand></div>
       <div class="emote-picker panel hidden" data-emotes></div>
     </div>`;
   const form = ui.querySelector('[data-chat]');
@@ -799,9 +802,9 @@ function showCosts() {
       <span class="e">${costHTML(COSTS.road)}</span><span><b>Road</b>: 0 VP</span>
       <span class="e">${costHTML(COSTS.settlement)}</span><span><b>Settlement</b>: 1 VP</span>
       <span class="e">${costHTML(COSTS.city)}</span><span><b>City</b>: 2 VP</span>
-      <span class="e">${costHTML(COSTS.dev)}</span><span><b>Progress card</b></span>
+      <span class="e">${costHTML(COSTS.dev)}</span><span><b>Development card</b></span>
     </div>
-    <p style="margin-top:14px">Grand Road (5+ continuous segments): 2 VP · Mightiest Guard (3+ Wardens played): 2 VP</p>
+    <p style="margin-top:14px">Grand Road (5+ continuous segments): 2 VP · Mightiest Guard (3+ Knights played): 2 VP</p>
     <div class="actions"><button class="btn" data-close>Close</button></div>`);
 }
 
@@ -879,11 +882,14 @@ function processEvents(view, prev) {
         break;
       case 'buyDev':
         audio.play('card');
-        if (e.player === mine && e.secret) toast(`You drew <span class="emoji">${DEV_INFO[e.secret.card].icon}</span> <b>${DEV_INFO[e.secret.card].name}</b>`);
+        if (e.player === mine && e.secret) {
+          app.justDrew = { type: e.secret.card, at: performance.now() };
+          toast(`You drew <b>${DEV_INFO[e.secret.card].name}</b>`);
+        }
         break;
       case 'playDev':
         audio.play('card');
-        if (e.player !== mine) toast(`${playerName(view, e.player)} played <span class="emoji">${DEV_INFO[e.card].icon}</span> <b>${DEV_INFO[e.card].name}</b>`);
+        showCardReveal(e.card, e.player === mine ? 'You played' : `${playerName(view, e.player)} played`);
         break;
       case 'monopoly':
         if (e.player !== mine) toast(`${playerName(view, e.player)} claimed all ${resIcon(e.resource)} (${e.total})`, { err: true });
@@ -930,8 +936,8 @@ function updateHUD() {
   updatePlayers();
   updateStatus();
   updateBank();
-  updateHand();
   updateActions();
+  updateHand();
   updateOffer();
   updateLog();
   updateHint();
@@ -957,8 +963,8 @@ function updatePlayers() {
           <div class="nm">${esc(p.name)}${p.isBot ? ' <span class="muted" style="font-size:11px">BOT</span>' : ''}${offline ? ' <span class="muted" style="font-size:11px">OFFLINE</span>' : ''}${i === me() ? ' <span class="muted" style="font-size:11px">(you)</span>' : ''}</div>
           <div class="stats">
             <span title="Resource cards">🂠 ${p.handCount}</span>
-            <span title="Progress cards">📜 ${p.devCount}</span>
-            <span title="Wardens played">🛡️ ${p.knights}</span>
+            <span title="Development cards">📜 ${p.devCount}</span>
+            <span title="Knights played">🛡️ ${p.knights}</span>
             <span title="Longest road">🛤️ ${v.roadLengths?.[i] ?? 0}</span>
           </div>
           <div class="stats">
@@ -1004,36 +1010,79 @@ function updateBank() {
   const el = ui.querySelector('[data-bank]');
   if (!el) return;
   el.innerHTML = RESOURCES.map((r) => `<div class="b" title="${RESOURCE_INFO[r].name} in bank"><span class="e">${RESOURCE_INFO[r].icon}</span>${v.bank[r]}</div>`).join('') +
-    `<div class="b" title="Progress cards left"><span class="e">📜</span>${v.devDeckCount ?? 0}</div>`;
+    `<div class="b" title="Development cards left"><span class="e">📜</span>${v.devDeckCount ?? 0}</div>`;
 }
+
+window.addEventListener('resize', () => { if (app.view) updateHand(); });
 
 function updateHand() {
   const v = app.view;
   const el = ui.querySelector('[data-hand]');
+  const dh = ui.querySelector('[data-devhand]');
   if (!el) return;
   const p = v.players[me()];
-  if (!p || !p.hand) { el.innerHTML = '<span class="muted">Spectating</span>'; return; }
-  const playable = new Set(playableDev(v, me()));
-  const groups = {};
-  for (const d of p.dev) {
-    groups[d.type] ||= { count: 0, fresh: 0 };
-    groups[d.type].count++;
-    if (d.turn >= v.turnNumber) groups[d.type].fresh++;
+  if (!p || !p.hand) {
+    el.innerHTML = '<span class="muted">Spectating</span>';
+    if (dh) dh.innerHTML = '';
+    return;
   }
   el.innerHTML = RESOURCES.map((r) => `
     <div class="rcard r-${r} ${p.hand[r] ? '' : 'zero'}" data-r="${r}" title="${RESOURCE_INFO[r].name}">
       <div class="ic">${RESOURCE_INFO[r].icon}</div><div class="lbl">${RESOURCE_INFO[r].name}</div><div class="cnt">${p.hand[r]}</div>
-    </div>`).join('') +
-    (p.dev.length ? '<div class="divider"></div>' : '') +
-    Object.entries(groups).map(([type, g]) => {
-      const can = playable.has(type) || type === 'vp'; // monuments are passive, never greyed out
-      return `<div class="dcard ${can ? '' : 'disabled'}" data-dev="${type}" title="${esc(DEV_INFO[type].name)}: ${esc(DEV_INFO[type].text)}${g.fresh && type !== 'vp' ? ' (bought this turn; playable from next turn)' : ''}">
-        <div class="ic">${DEV_INFO[type].icon}</div><div class="lbl">${DEV_INFO[type].name}</div>
-        ${g.count > 1 ? `<div class="cnt">${g.count}</div>` : ''}
-        ${g.fresh && type !== 'vp' ? '<div class="new">NEW</div>' : ''}
-      </div>`;
-    }).join('');
-  el.querySelectorAll('[data-dev]').forEach((d) => (d.onclick = () => playDevCard(d.dataset.dev)));
+    </div>`).join('');
+  if (dh) renderDevHand(dh, v, p);
+}
+
+// Development cards fan out along the bottom edge like a hand of cards.
+const KIND_ORDER = { knight: 0, progress: 1, vp: 2 };
+function renderDevHand(dh, v, p) {
+  const playable = new Set(playableDev(v, me()));
+  const cards = p.dev
+    .map((d, idx) => ({ ...d, idx, fresh: d.turn >= v.turnNumber }))
+    .sort((a, b) => KIND_ORDER[DEV_INFO[a.type].kind] - KIND_ORDER[DEV_INFO[b.type].kind] || a.type.localeCompare(b.type) || a.idx - b.idx);
+  const n = cards.length;
+  // sit in the gap between the resource cards and the action buttons
+  const left = ui.querySelector('[data-hand]')?.getBoundingClientRect();
+  const right = ui.querySelector('[data-actions]')?.getBoundingClientRect();
+  let center = window.innerWidth / 2, avail = 600;
+  if (left && right && right.left > left.right) {
+    center = (left.right + right.left) / 2;
+    avail = right.left - left.right - 24;
+  }
+  dh.style.left = `${Math.round(center)}px`;
+  const CARD_W = 108; // 180px face at scale(0.6)
+  const spacing = n <= 1 ? 0 : Math.max(22, Math.min(86, (avail - CARD_W) / (n - 1)));
+  const maxAngle = Math.min(24, n * 3.2);
+  const drew = app.justDrew && performance.now() - app.justDrew.at < 1500 ? app.justDrew.type : null;
+  let drewMarked = false;
+  // the newest copy of the drawn type gets the draw animation
+  const newestIdx = drew ? Math.max(...cards.filter((c) => c.type === drew).map((c) => c.idx)) : -1;
+  dh.innerHTML = cards.map((c, i) => {
+    const t = n <= 1 ? 0 : i / (n - 1) - 0.5; // -0.5 .. 0.5
+    const vp = isVPCard(c.type);
+    const can = !vp && playable.has(c.type);
+    const enter = !drewMarked && c.idx === newestIdx;
+    if (enter) drewMarked = true;
+    const tip = vp ? 'Worth 1 victory point. Counts automatically.'
+      : c.fresh ? 'Bought this turn. Playable from your next turn.'
+      : can ? 'Click to play' : '';
+    return devCardHTML(c.type, {
+      cls: `in-hand ${can ? 'playable' : ''} ${!vp && !can ? 'unplayable' : ''} ${enter ? 'enter' : ''}`,
+      attrs: `data-dev="${c.type}" title="${esc(tip)}" style="--x:${(t * spacing * (n - 1)).toFixed(1)}px;--r:${(t * maxAngle).toFixed(2)}deg;--y:${(t * t * 4 * Math.min(22, n * 2.4)).toFixed(1)}px;--z:${i + 1}"`,
+      badge: c.fresh && !vp ? '<div class="dc-new">NEW</div>' : '',
+    });
+  }).join('');
+  dh.querySelectorAll('[data-dev]').forEach((d) => (d.onclick = () => playDevCard(d.dataset.dev)));
+}
+
+// A big card shown briefly in the middle of the screen when someone plays one.
+function showCardReveal(type, caption) {
+  document.querySelectorAll('.card-reveal').forEach((n) => n.remove());
+  const el = document.createElement('div');
+  el.className = 'card-reveal';
+  el.innerHTML = `<div class="cap">${caption}</div>${devCardHTML(type)}`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2200);
 }
 
 function canAfford(hand, cost) {
@@ -1271,10 +1320,10 @@ function emptyH() {
 // ----- dev cards ----------------------------------------------------------------
 function playDevCard(type) {
   const v = app.view;
-  if (type === 'vp') return toast('Monuments count automatically toward your score.');
+  if (isVPCard(type)) return toast(`${DEV_INFO[type].name} is worth 1 victory point and counts automatically.`);
   if (!playableDev(v, me()).includes(type)) {
     if (v.current !== me()) return toast('You can only play cards on your turn.', { err: true });
-    if (v.devPlayed) return toast('Only one progress card per turn.', { err: true });
+    if (v.devPlayed) return toast('Only one development card per turn.', { err: true });
     return toast("You can't play that card right now. Cards bought this turn become playable next turn.", { err: true });
   }
   if (type === 'knight' || type === 'roadBuilding') return app.session.act({ type: 'playDev', card: type });
@@ -1401,7 +1450,7 @@ function showWinner(view) {
       <h2 style="font-size:34px">${esc(w.name)} wins!</h2>
       <table class="scores">${rows.map(({ p, i, vp }) => `
         <tr><td>${avatarHTML(p.avatar, p.color, 34)}</td><td><b>${esc(p.name)}</b></td><td>${vp} VP</td>
-        <td style="font-size:12px">${view.longestRoad === i ? '🛤️ ' : ''}${view.largestArmy === i ? '🛡️ ' : ''}${(p.dev || []).filter((d) => d.type === 'vp').length ? `🏛️×${p.dev.filter((d) => d.type === 'vp').length}` : ''}</td></tr>`).join('')}
+        <td style="font-size:12px">${view.longestRoad === i ? '🛤️ ' : ''}${view.largestArmy === i ? '🛡️ ' : ''}${(p.dev || []).filter((d) => isVPCard(d.type)).map((d) => DEV_INFO[d.type].icon).join('')}</td></tr>`).join('')}
       </table>
       <div class="actions" style="justify-content:center">
         <button class="btn secondary" data-close>View board</button>

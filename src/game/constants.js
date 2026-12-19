@@ -48,19 +48,36 @@ export const BANK_PER_RESOURCE = 19;
 
 export const DEV_DECK = [
   ...Array(14).fill('knight'),
-  ...Array(5).fill('vp'),
   ...Array(2).fill('roadBuilding'),
   ...Array(2).fill('yearOfPlenty'),
   ...Array(2).fill('monopoly'),
+  'university', 'market', 'greatHall', 'chapel', 'library',
 ];
 
+const VP_TEXT = 'One victory point. Reveal this card on your turn if, with it, you reach the number of points required for victory.';
+
+// kind: 'knight' | 'progress' | 'vp'
 export const DEV_INFO = {
-  knight: { name: 'Warden', icon: '🛡️', text: 'Move the Raider, then steal 1 resource from a player next to its new tile.' },
-  vp: { name: 'Monument', icon: '🏛️', text: '1 Victory Point. Kept hidden until it wins you the game.' },
-  roadBuilding: { name: 'Pathfinders', icon: '🛤️', text: 'Build 2 roads for free.' },
-  yearOfPlenty: { name: 'Bountiful Harvest', icon: '🎁', text: 'Take any 2 resources from the bank.' },
-  monopoly: { name: 'Guild Decree', icon: '📜', text: 'Name a resource. Every other player gives you all of theirs.' },
+  knight: { name: 'Knight', kind: 'knight', count: 14, icon: '🛡️', text: 'Move the Raider. Steal one resource from the owner of a settlement or city adjacent to the Raider’s new hex.' },
+  roadBuilding: { name: 'Road Building', kind: 'progress', count: 2, icon: '🛤️', text: 'Place two new roads as if you had just built them.' },
+  yearOfPlenty: { name: 'Year of Plenty', kind: 'progress', count: 2, icon: '🌾', text: 'Take any two resources from the bank. They can be two of the same resource or two different resources.' },
+  monopoly: { name: 'Monopoly', kind: 'progress', count: 2, icon: '⚖️', text: 'Announce one type of resource. All other players must give you all of their resources of that type.' },
+  university: { name: 'University', kind: 'vp', count: 1, icon: '🎓', text: VP_TEXT },
+  market: { name: 'Market', kind: 'vp', count: 1, icon: '🏪', text: VP_TEXT },
+  greatHall: { name: 'Great Hall', kind: 'vp', count: 1, icon: '🏰', text: VP_TEXT },
+  chapel: { name: 'Chapel', kind: 'vp', count: 1, icon: '⛪', text: VP_TEXT },
+  library: { name: 'Library', kind: 'vp', count: 1, icon: '📚', text: VP_TEXT },
 };
+
+export const DEV_KINDS = {
+  knight: { name: 'Knight', total: 14 },
+  progress: { name: 'Progress', total: 6 },
+  vp: { name: 'Victory Point', total: 5 },
+};
+
+export function isVPCard(type) {
+  return DEV_INFO[type]?.kind === 'vp';
+}
 
 export const WIN_POINTS = 10;
 export const LONGEST_ROAD_MIN = 5;

@@ -39,8 +39,18 @@
     ],
     "win": {
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "icon": "build/icon.png"
     },
@@ -58,5 +68,8 @@
     "portable": {
       "artifactName": "FREEHOLD-Portable-${version}.exe"
     }
+  },
+  "dependencies": {
+    "@openai/codex": "^0.179.0"
   }
 }

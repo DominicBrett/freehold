@@ -1,6 +1,6 @@
 // FREEHOLD rules engine. Pure & deterministic given an rng; state is plain JSON.
 import {
-  RESOURCES, TERRAIN, COSTS, PIECE_LIMITS, BANK_PER_RESOURCE, DEV_DECK, DEV_INFO,
+  RESOURCES, TERRAIN, COSTS, PIECE_LIMITS, BANK_PER_RESOURCE, DEV_DECK, DEV_INFO, isVPCard,
   WIN_POINTS, LONGEST_ROAD_MIN, LARGEST_ARMY_MIN, RESOURCE_INFO, emptyHand, handTotal,
 } from './constants.js';
 import { GEO, generateMap, vertexHarbors, shuffle } from './board.js';
@@ -106,7 +106,7 @@ export function publicVP(state, p) {
 export function hiddenVP(state, p) {
   const pl = state.players[p];
   if (pl.vpCards != null) return pl.vpCards; // redacted view
-  return pl.dev.filter((d) => d.type === 'vp').length;
+  return pl.dev.filter((d) => isVPCard(d.type)).length;
 }
 
 export function totalVP(state, p) {
@@ -214,7 +214,7 @@ export function playableDev(state, p) {
   if (state.sub !== 'roll' && state.sub !== 'main') return [];
   const types = new Set();
   for (const d of pl.dev) {
-    if (d.type !== 'vp' && d.turn < state.turnNumber) types.add(d.type);
+    if (!isVPCard(d.type) && d.turn < state.turnNumber) types.add(d.type);
   }
   return [...types];
 }
@@ -284,7 +284,7 @@ function updateLargestArmy(state, p) {
   if (holder === p) return;
   if (holder == null || k > state.players[holder].knights) {
     state.largestArmy = p;
-    log(state, `${nm(state, p)} commands the Mightiest Guard (${k} wardens).`);
+    log(state, `${nm(state, p)} commands the Mightiest Guard (${k} knights).`);
     ev(state, { type: 'award', award: 'army', player: p });
   }
 }
@@ -620,12 +620,12 @@ const HANDLERS = {
   buyDev(state, p) {
     requireTurn(state, p);
     requireSub(state, 'main');
-    if (!state.devDeck.length) fail('The progress deck is empty');
+    if (!state.devDeck.length) fail('The development deck is empty');
     if (!canAfford(state.players[p].hand, COSTS.dev)) fail('Not enough resources');
     pay(state, p, COSTS.dev);
     const card = state.devDeck.pop();
     state.players[p].dev.push({ type: card, turn: state.turnNumber });
-    log(state, `${nm(state, p)} bought a progress card.`);
+    log(state, `${nm(state, p)} bought a development card.`);
     ev(state, { type: 'buyDev', player: p, secret: { card } });
     checkWin(state);
   },
@@ -634,9 +634,9 @@ const HANDLERS = {
     requireTurn(state, p);
     if (state.phase !== 'play') fail('Not yet');
     requireSub(state, 'roll', 'main');
-    if (state.devPlayed) fail('You already played a progress card this turn');
+    if (state.devPlayed) fail('You already played a development card this turn');
     const pl = state.players[p];
-    const idx = pl.dev.findIndex((d) => d.type === a.card && d.type !== 'vp' && d.turn < state.turnNumber);
+    const idx = pl.dev.findIndex((d) => d.type === a.card && !isVPCard(d.type) && d.turn < state.turnNumber);
     if (idx < 0) fail('You have no playable card of that kind');
     // validate params before consuming the card
     if (a.card === 'yearOfPlenty') {
