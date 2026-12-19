@@ -2,9 +2,33 @@
 
 An original peer-to-peer hex-island trading and building game for Windows. You settle a randomized island and trade with rivals, racing to be the first to reach 10 victory points.
 
-## Play
+## Download and play (Windows)
 
-Run `FREEHOLD-Portable-1.0.0.exe` to play immediately, or use `FREEHOLD-Setup-1.0.0.exe` for Start Menu and Desktop shortcuts. The graphics update is in `release/redesign/`. Standard local builds go to `release/`.
+**[⬇ Download FREEHOLD for Windows](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Setup-1.0.0.exe)**
+
+You don't need anything else installed. Steps:
+
+1. Click the download link above. Your browser saves `FREEHOLD-Setup-1.0.0.exe`, usually to your **Downloads** folder.
+2. Open the file by double-clicking it.
+3. Windows may show a blue box saying **"Windows protected your PC"**. This happens because the game is new and not signed by a large company. Click **More info**, then **Run anyway**.
+4. Follow the installer. Click **Next** and then **Install**. The game starts when the installer finishes.
+5. To play again later, double-click **FREEHOLD** on your Desktop, or type `FREEHOLD` into the Windows search bar.
+
+**Prefer not to install anything?** Download the
+[portable version](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Portable-1.0.0.exe)
+instead. It's a single file that runs when you double-click it. The first start takes a few seconds.
+
+All versions are on the [Releases page](https://github.com/DominicBrett/freehold/releases).
+
+### Playing with friends
+
+- **Host:** Choose **Play online**, then **Host a lobby**, then **Create lobby**. Send your friends the 6-letter lobby code.
+- **Join:** Choose **Play online**, then **Join by code**, and type in the code. You can also pick the lobby from the list.
+- **Play alone:** Choose **Practice vs bots**.
+
+Everyone needs an internet connection to play online. There are no accounts and nothing to sign up for.
+
+To uninstall, open **Settings → Apps** in Windows, find **FREEHOLD** and click **Uninstall**.
 
 ### Exploring the island
 
@@ -36,6 +60,10 @@ npm test          # wildlife, routes, rules, harness and every tests/scenarios/*
 npm start         # build the renderer and launch Electron
 npm run dist      # build release/FREEHOLD-Setup-*.exe and FREEHOLD-Portable-*.exe
 ```
+
+`release/` is not committed. To publish a new build, change `version` in `package.json`, run `npm run dist`, then run
+`gh release create vX.Y.Z release/FREEHOLD-Setup-X.Y.Z.exe release/FREEHOLD-Portable-X.Y.Z.exe`.
+If the version changes, update the two download links at the top of this README too.
 
 To run several local instances with separate profiles, use `FREEHOLD.exe --profile=2`.
 
