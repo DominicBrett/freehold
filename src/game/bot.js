@@ -3,7 +3,7 @@ import { RESOURCES, TERRAIN, COSTS, emptyHand, handTotal } from './constants.js'
 import { GEO, vertexHarbors } from './board.js';
 import {
   validSettlementSpots, validCitySpots, canPlaceRoad, piecesLeft, tradeRatios,
-  playableDev, stealTargets, totalVP, vertexFree, publicVP,
+  playableDev, stealTargets, totalVP, vertexFree, publicVP, hasTradePartner,
 } from './rules.js';
 
 const pips = (n) => (n == null ? 0 : 6 - Math.abs(7 - n));
@@ -352,7 +352,7 @@ function mainAction(state, p, memo) {
   }
 
   // Offer a simple 1:1 player trade once per turn when holding a surplus
-  if (memo.offeredTurn !== state.turnNumber) {
+  if (memo.offeredTurn !== state.turnNumber && hasTradePartner(state, p)) {
     const offer = simpleOffer(state, p, targets[0]);
     if (offer) {
       memo.offeredTurn = state.turnNumber;

@@ -11,31 +11,36 @@ function standard(parts, x, y, z, team) {
     column(oak, x, y + 0.11, z, 0.005, 0.007, 0.23),
     column('#f2c369', x, y + 0.23, z, 0.011, 0.011, 0.018),
   );
-  parts.push(pennant(team, 0.151, 0.098).translate(x, y + 0.176, z));
+  parts.push(pennant(team, 0.18, 0.112).translate(x, y + 0.176, z));
 }
 
 // Match the twin inset courses to the owner's kerbs. Keep the centre stones pale.
 export function highway(team) {
   const rand = makeRand(146),
     parts = [];
-  parts.push(box('#816548', 0, 0.005, 0, 1, 0.018, 0.198));
+  // A dark stone footing separates the colored kerbs from bright terrain.
+  parts.push(box('#544538', 0, 0.005, 0, 1, 0.018, 0.244));
+  // Distance from the centre and stone width, mirrored on either side.
+  const rows = [[0, 0.0235], [0.025, 0.0235], [0.055, 0.033], [0.082, 0.018]];
   for (let i = 0; i < 24; i++) {
     const x = (i + 0.5) / 24 - 0.5;
     for (let j = -3; j <= 3; j++) {
-      const z = j * 0.025;
-      const track = Math.abs(j) === 2;
+      const row = Math.abs(j);
+      const track = row === 2;
+      const [offset, width] = rows[row];
+      const z = Math.sign(j) * offset;
       const tone = new THREE.Color(track ? team : '#c4ad8c').multiplyScalar(
         track ? 0.92 + 0.32 * rand() : 0.68 + 0.57 * rand(),
       );
       const stagger = (j % 2) * 0.013;
       parts.push(
-        box(tone, x + stagger, 0.014 - (track ? 0.002 : 0) + rand() * 0.003, z, 0.0395, 0.017, 0.0235),
+        box(tone, x + stagger, 0.014 - (track ? 0.002 : 0) + rand() * 0.003, z, 0.0395, 0.017, width),
       );
     }
     if (i > 0 && i < 23)
-      for (const side of [-1, 1]) parts.push(box(team, x, 0.017, side * 0.098, 0.04, 0.026, 0.022));
+      for (const side of [-1, 1]) parts.push(box(team, x, 0.017, side * 0.105, 0.04, 0.026, 0.028));
   }
-  for (const side of [-1, 1]) parts.push(column('#a3896a', side * 0.5, 0.013, 0, 0.095, 0.1, 0.019, 20));
+  for (const side of [-1, 1]) parts.push(column('#a3896a', side * 0.5, 0.013, 0, 0.111, 0.121, 0.019, 20));
   // A low survey marker keeps the driver and cattle visible from either side.
   parts.push(
     column(team, -0.03, 0.038, -0.115, 0.022, 0.027, 0.077, 8),
@@ -79,7 +84,7 @@ function house(x, z, scale, team, yaw) {
       box('#ffd17b', sign * 0.048, 0.102, -0.09, 0.025, 0.041, 0.005),
     );
     for (let j = 0; j < 6; j++) {
-      const tint = new THREE.Color(team).multiplyScalar(0.85 + (j % 2) * 0.24);
+      const tint = new THREE.Color(team).multiplyScalar(0.93 + (j % 2) * 0.24);
       parts.push(
         box(tint, 0, 0, 0, 0.033, 0.014, 0.212)
           .rotateZ(-sign * 0.77)
@@ -97,11 +102,14 @@ function house(x, z, scale, team, yaw) {
 }
 
 export function town(team, city) {
-  const r = city ? 0.281 : 0.214;
+  const r = city ? 0.296 : 0.228;
+  const courtyard = r - (city ? 0.04 : 0.036);
+  // Pale stone keeps the black band visible beside forest and cliff shadows.
+  const footing = new THREE.Color(team).getHSL({}).l < 0.05 ? stone : '#493c32';
   const parts = [
-    column('#6c6050', 0, 0.017, 0, r, r + 0.013, 0.04, 32),
+    column(footing, 0, 0.017, 0, r + 0.009, r + 0.019, 0.04, 32),
     column(team, 0, 0.04, 0, r, r, 0.03, 32),
-    column('#b29c7c', 0, 0.056, 0, r - 0.022, r - 0.022, 0.012, 32),
+    column('#b29c7c', 0, 0.056, 0, courtyard, courtyard, 0.012, 32),
   ];
   // Roads enter along +X and at +/-120 degrees. Keep those lanes open
   // through a paved market square, with the buildings in the three gaps.
@@ -129,13 +137,13 @@ export function town(team, city) {
         column('#957453', x, 0.092, z, radius * 1.06, radius * 1.06, 0.02, 20),
         column('#a68763', x, H - 0.01, z, radius * 1.11, radius * 1.11, 0.036, 20),
         column('#af9670', x, H * 0.53, z, radius * 0.96, radius * 0.99, 0.009, 16),
-        column(team, x, H * 0.53 + 0.019, z, radius * 0.94, radius * 0.96, 0.026, 16),
+        column(team, x, H * 0.53 + 0.023, z, radius * 0.96, radius * 0.98, 0.035, 16),
         column(oak, x, H + 0.009, z, radius * 1.13, radius * 1.09, 0.014, 16),
         column('#e7be70', x, H + 0.152, z, 0.005, 0.009, 0.026),
       );
       for (let j = 0; j < 7; j++) {
-        const tiles = new THREE.Color(team).multiplyScalar(0.76 + j * 0.06);
-        const width = (radius * 1.22) / 7;
+        const tiles = new THREE.Color(team).multiplyScalar(0.84 + j * 0.06);
+        const width = (radius * 1.3) / 7;
         parts.push(
           column(tiles, x, H + 0.024 + j * 0.021, z, width * (6 - j), width * (7.38 - j), 0.024, 16),
         );
@@ -163,7 +171,7 @@ export function town(team, city) {
     }
     standard(parts, -0.193, 0.517, 0, team);
   } else {
-    parts.push(house(-0.136, 0, 0.71, team, Math.PI / 2), house(0.074, 0.129, 0.62, team, 0.52));
+    parts.push(house(-0.136, 0, 0.76, team, Math.PI / 2), house(0.074, 0.129, 0.67, team, 0.52));
     // Canvas-covered market on the third side, outside the through lanes.
     const stall = [crate(0.048).translate(0.022, 0.062, 0), barrel(0.056).translate(-0.03, 0.062, 0)];
     for (const side of [-1, 1]) {

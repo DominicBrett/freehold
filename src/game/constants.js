@@ -87,10 +87,14 @@ export const PLAYER_COLORS = [
   { id: 'crimson', name: 'Crimson', hex: '#d8433a' },
   { id: 'azure', name: 'Azure', hex: '#3a7bd8' },
   { id: 'ivory', name: 'Ivory', hex: '#efe8d8' },
-  { id: 'amber', name: 'Amber', hex: '#f08c1e' },
+  // Preserve the existing colour ID for saved profiles.
+  { id: 'amber', name: 'Orange', hex: '#ff790a' },
+  { id: 'black', name: 'Black', hex: '#18191e' },
   { id: 'jade', name: 'Jade', hex: '#2fae6b' },
   { id: 'violet', name: 'Violet', hex: '#8a55d6' },
 ];
+
+export const DEFAULT_COLORS = ['azure', 'crimson', 'amber', 'black'];
 
 export function emptyHand() {
   return { timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 };

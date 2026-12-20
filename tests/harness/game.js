@@ -591,6 +591,7 @@ export class Game {
       for (const [v, b] of Object.entries(s.buildings)) if (b.owner === i) (b.type === 'city' ? cities : settlements).push(Number(v));
       return {
         name: pl.name,
+        openToTrades: pl.openToTrades,
         hand: { ...pl.hand },
         cards: handTotal(pl.hand),
         dev: pl.dev.map((d) => d.type),

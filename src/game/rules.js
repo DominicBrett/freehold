@@ -38,6 +38,7 @@ export function createGame({ players, seed, board, startingPlayer, rng = Math.ra
       color: p.color,
       avatar: p.avatar,
       isBot: !!p.isBot,
+      openToTrades: true,
       hand: emptyHand(),
       dev: [],
       knights: 0,
@@ -195,6 +196,10 @@ export function handCount(state, p) {
   const pl = state.players[p];
   if (pl.hand == null) return pl.handCount || 0;
   return handTotal(pl.hand);
+}
+
+export function hasTradePartner(state, p) {
+  return state.players.some((pl, i) => i !== p && pl.openToTrades !== false);
 }
 
 export function tradeRatios(state, p) {
@@ -433,6 +438,13 @@ function tradeTerms(state, p, a) {
 function openTrade(state, id) {
   if (state.phase !== 'play' || !state.trade || state.trade.id !== id) fail('That offer is no longer open');
   return state.trade;
+}
+
+function incomingTrade(state, p, id) {
+  const t = openTrade(state, id);
+  if (p === t.from) fail('You made this offer');
+  if (state.players[p].openToTrades === false) fail('Turn on Open to trades to reply');
+  return t;
 }
 
 function currentCounter(t, a) {
@@ -752,19 +764,38 @@ const HANDLERS = {
     ev(state, { type: 'trade', player: p });
   },
 
+  // A preference can change off turn. Closing withdraws any commitment, and
+  // reopening allows a fresh reply without restoring the old terms.
+  setTradeOpen(state, p, a) {
+    if (state.phase === 'ended') fail('The game is over');
+    if (typeof a.open !== 'boolean') fail('Invalid trade preference');
+    const player = state.players[p];
+    if (player.openToTrades === a.open) return;
+    player.openToTrades = a.open;
+    const t = state.trade;
+    if (!t || p === t.from) return;
+    delete t.counters[p];
+    if (a.open) delete t.responses[p];
+    else t.responses[p] = 'closed';
+  },
+
   offerTrade(state, p, a) {
     requireTurn(state, p);
     requireSub(state, 'main');
+    if (!hasTradePartner(state, p)) fail('No other players are open to trades');
     const { give, want } = tradeTerms(state, p, a);
     state.tradeSeq += 1;
-    state.trade = { id: state.tradeSeq, from: p, give, want, responses: {}, counters: {} };
+    const responses = {};
+    state.players.forEach((pl, i) => {
+      if (i !== p && pl.openToTrades === false) responses[i] = 'closed';
+    });
+    state.trade = { id: state.tradeSeq, from: p, give, want, responses, counters: {} };
     log(state, `${nm(state, p)} offers ${resList(give)} for ${resList(want)}.`);
     ev(state, { type: 'offer', player: p });
   },
 
   respondTrade(state, p, a) {
-    const t = openTrade(state, a.id);
-    if (p === t.from) fail('You made this offer');
+    const t = incomingTrade(state, p, a.id);
     delete t.counters[p];
     if (a.accept) {
       if (!hasHand(state.players[p].hand, t.want)) fail('You do not have the requested cards');
@@ -774,8 +805,7 @@ const HANDLERS = {
   },
 
   counterTrade(state, p, a) {
-    const t = openTrade(state, a.id);
-    if (p === t.from) fail('You made this offer');
+    const t = incomingTrade(state, p, a.id);
     const { give, want } = tradeTerms(state, p, a);
     if (RESOURCES.every((r) => give[r] === t.want[r] && want[r] === t.give[r])) fail('Accept the original offer instead');
     // Bind confirmation to this exact revision, even if the reply changes in flight.
@@ -790,6 +820,7 @@ const HANDLERS = {
     currentCounter(t, a);
     delete t.counters[a.with];
     t.responses[a.with] = 'rejected';
+    log(state, `${nm(state, p)} declined ${nm(state, a.with)}’s counteroffer.`);
   },
 
   confirmTrade(state, p, a) {
@@ -816,6 +847,11 @@ const HANDLERS = {
 
   cancelTrade(state, p) {
     requireTurn(state, p);
+    if (state.trade) {
+      for (const seat of Object.keys(state.trade.counters)) {
+        log(state, `${nm(state, p)} declined ${nm(state, seat)}’s counteroffer.`);
+      }
+    }
     state.trade = null;
   },
 
@@ -852,8 +888,11 @@ export function redactFor(state, viewer) {
   s.devDeckCount = s.devDeck.length;
   s.devDeck = [];
   if (s.trade && viewer !== s.trade.from) {
-    for (const seat of Object.keys(s.trade.counters)) {
-      if (Number(seat) !== viewer) delete s.trade.counters[seat];
+    if (s.players[viewer]?.openToTrades === false) s.trade = null;
+    else {
+      for (const seat of Object.keys(s.trade.counters)) {
+        if (Number(seat) !== viewer) delete s.trade.counters[seat];
+      }
     }
   }
   s.players.forEach((pl, i) => {

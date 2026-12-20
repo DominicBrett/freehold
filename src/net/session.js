@@ -3,7 +3,7 @@ import { joinRoom } from 'trystero';
 import { createGame, applyAction, redactFor, RuleError } from '../game/rules.js';
 import { botAction } from '../game/bot.js';
 import { generateMap } from '../game/board.js';
-import { PLAYER_COLORS } from '../game/constants.js';
+import { DEFAULT_COLORS, PLAYER_COLORS } from '../game/constants.js';
 import { AVATAR_COUNT } from '../ui/avatars.js';
 
 export const APP_ID = 'freehold-hex-island-p2p-v1';
@@ -320,7 +320,8 @@ export class HostSession extends BaseSession {
     if (this.lobby.started || this.lobby.seats.length >= this.lobby.max) return;
     const used = new Set(this.lobby.seats.map((s) => s.profile.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) || `Bot ${this.lobby.seats.length}`;
-    const profile = this.uniqueProfile({ name, avatar: Math.floor(rngSecure() * AVATAR_COUNT), color: PLAYER_COLORS[this.lobby.seats.length].id });
+    const color = DEFAULT_COLORS.find(id => !this.lobby.seats.some(seat => seat.profile.color === id));
+    const profile = this.uniqueProfile({ name, avatar: Math.floor(rngSecure() * AVATAR_COUNT), color });
     this.lobby.seats.push({ playerId: this.nextPlayerId++, kind: 'bot', peerId: null, profile, connected: true });
     this.broadcastLobby();
   }

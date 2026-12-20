@@ -3,11 +3,11 @@ import { BoardView, colorHex } from '../render/scene.js';
 import { GEO } from '../game/board.js';
 import {
   RESOURCES, RESOURCE_INFO, TERRAIN, COSTS, PIECE_LIMITS, DEV_INFO, PLAYER_COLORS, handTotal, isVPCard,
-  BANK_PER_RESOURCE, WIN_POINTS, emptyHand,
+  BANK_PER_RESOURCE, WIN_POINTS, emptyHand, DEFAULT_COLORS,
 } from '../game/constants.js';
 import {
   validSettlementSpots, validRoadSpots, validCitySpots, validRaiderHexes, stealTargets,
-  tradeRatios, playableDev, piecesLeft, publicVP, totalVP, describeSub, canAfford,
+  tradeRatios, playableDev, piecesLeft, publicVP, totalVP, describeSub, canAfford, hasTradePartner,
 } from '../game/rules.js';
 import { Directory, HostSession, ClientSession } from '../net/session.js';
 import { icon, crest, tilePosition } from '../ui/icons.js';
@@ -37,7 +37,7 @@ function loadProfile() {
   return {
     name: names[Math.floor(Math.random() * names.length)] + ' ' + Math.floor(10 + Math.random() * 90),
     avatar: Math.floor(Math.random() * AVATAR_COUNT),
-    color: PLAYER_COLORS[Math.floor(Math.random() * 4)].id,
+    color: DEFAULT_COLORS[Math.floor(Math.random() * DEFAULT_COLORS.length)],
   };
 }
 
@@ -45,8 +45,13 @@ function saveProfile(p) {
   try { localStorage.setItem('freehold.profile', JSON.stringify(p)); } catch {}
 }
 
+function teamAttrs(color, size) {
+  const dimensions = size ? `width:${size}px;height:${size}px;` : '';
+  return `data-team="${esc(color)}" style="${dimensions}--team:${colorHex(color)}"`;
+}
+
 function avatarHTML(avatar, color, size = 48, extraClass = '') {
-  return `<div class="av ${extraClass}" style="width:${size}px;height:${size}px;--team:${colorHex(color)}">${portrait(avatar)}</div>`;
+  return `<div class="av ${extraClass}" ${teamAttrs(color, size)}>${portrait(avatar)}</div>`;
 }
 
 function toast(text, { big = false, err = false, life = 2.6 } = {}) {
@@ -155,7 +160,7 @@ document.addEventListener('click', (e) => {
 
 function playerName(view, p) {
   const pl = view.players[p];
-  return `<span class="pname" style="--team:${colorHex(pl.color)}">${esc(pl.name)}</span>`;
+  return `<span class="pname" ${teamAttrs(pl.color)}>${esc(pl.name)}</span>`;
 }
 
 function formatLog(view, msg) {
@@ -365,7 +370,8 @@ function showRules() {
       </section>
       <section hidden>
         <h3>Trade with other players</h3>
-        <p>After rolling, press <kbd>T</kbd> and choose <b>Players</b>. Use + and − to choose what you give and what you get. Send your offer to the table. Only the player taking a turn can start and confirm a deal.</p>
+        <p>After rolling, press <kbd>T</kbd> and choose <b>Players</b>. Use + and − to choose what you give and what you receive. Only the player taking a turn can start and confirm a deal.</p>
+        <p><b>Open to trades</b> starts on under the player list. Switch it off to withdraw your reply and pause incoming offers. You can still start trades on your turn and use the bank.</p>
         <p>Choose a player’s reply to see the terms. Switch between replies to compare them. <b>Confirm trade</b> exchanges cards with that player and closes all replies. You can also reject a counteroffer or cancel the whole offer.</p>
         <h3>Make a counteroffer</h3>
         <p>On someone else’s turn, accept, decline or choose <b>Counteroffer</b>. The editor starts with the proposed trade from your side. Change either row and send it back. You can edit or withdraw your reply until the other player confirms. Bots wait up to 20 seconds for replies.</p>
@@ -706,7 +712,7 @@ function renderLobby() {
   const seatsEl = ui.querySelector('[data-seats]');
   if (!seatsEl) return;
   const seatsHTML = L.seats.map((seat, i) => `
-    <div class="seat" style="--c:${colorHex(seat.profile.color)}">
+    <div class="seat" ${teamAttrs(seat.profile.color)}>
       ${avatarHTML(seat.profile.avatar, seat.profile.color, 52)}
       <div style="flex:1;min-width:0">
         <div class="nm">${esc(seat.profile.name)} ${i === s.mySeat ? '<span class="muted">(you)</span>' : ''}</div>
@@ -781,8 +787,7 @@ function chatLine(m) {
   if (m.system) return `<div class="msg sys">${esc(m.text)}</div>`;
   const seats = app.session.lobby.seats;
   const seat = m.playerId == null ? seats[m.seat] : seats.find((s) => s.playerId === m.playerId);
-  const col = seat ? colorHex(seat.profile.color) : '#fff';
-  return `<div class="msg"><span class="who" style="color:${col}">${esc(m.name)}:</span> ${esc(m.text)}</div>`;
+  return `<div class="msg"><span class="who" ${seat ? teamAttrs(seat.profile.color) : ''}>${esc(m.name)}:</span> ${esc(m.text)}</div>`;
 }
 
 function onChat(msg) {
@@ -814,6 +819,9 @@ function showGame() {
       <section class="standings panel" aria-label="Standings">
         <header>${icon('crown')}<span data-goal></span></header>
         <div class="players" data-players></div>
+        <button class="trade-switch" data-trade-open role="switch" aria-checked="true">
+          ${icon('trade')} Open to trades <span class="toggle on" aria-hidden="true"></span>
+        </button>
       </section>
       <div class="inspect panel hidden" data-inspect></div>
       <div class="status" role="status" data-status></div>
@@ -848,6 +856,7 @@ function showGame() {
         </div>
       </div>
       <div data-offer></div>
+      <div data-trade-result role="status"></div>
       <div data-hint></div>
       <div class="bottombar">
         <div class="hand panel" data-hand></div>
@@ -879,6 +888,9 @@ function showGame() {
     audio.set('musicOn', !on);
     audio.set('sfxOn', !on);
     e.currentTarget.innerHTML = icon(on ? 'mute' : 'sound');
+  };
+  ui.querySelector('[data-trade-open]').onclick = () => {
+    app.session.act({ type: 'setTradeOpen', open: !app.view.players[me()].openToTrades });
   };
   ui.querySelector('[data-costs]').onclick = showCosts;
   ui.querySelector('[data-menu]').onclick = showGameMenu;
@@ -1063,6 +1075,7 @@ function me() {
 
 function processEvents(view, prev) {
   const mine = me();
+  showCounterResult(view, prev, mine);
   for (const e of view.events || []) {
     switch (e.type) {
       case 'roll': {
@@ -1125,13 +1138,13 @@ function processEvents(view, prev) {
         audio.play('trade');
         break;
       case 'offer':
-        if (e.player !== mine) audio.play('chat');
+        if (e.player !== mine && view.trade) audio.play('chat');
         break;
       case 'tradeResponse':
         if (e.counter && view.trade?.from === mine) audio.play('trade');
         break;
       case 'offerWithdrawn':
-        if (e.player !== mine) toast(`${playerName(view, e.player)} withdrew their trade offer`);
+        if (e.player !== mine && prev.trade && !prev.trade.counters?.[mine]) toast(`${playerName(view, e.player)} withdrew their trade offer`);
         break;
       case 'discard':
         audio.play('card');
@@ -1179,6 +1192,12 @@ function updatePlayers() {
   const seats = app.session.lobby?.seats || [];
   const prevBubbles = {};
   ui.querySelector('[data-goal]').textContent = `${v.winPoints} VP to win`;
+  const toggle = ui.querySelector('[data-trade-open]');
+  const open = v.players[me()]?.openToTrades;
+  toggle.hidden = open == null || v.phase === 'ended';
+  toggle.setAttribute('aria-checked', String(!!open));
+  toggle.querySelector('.toggle').classList.toggle('on', !!open);
+  toggle.title = open ? 'Pause incoming offers and withdraw your current reply' : 'Receive trade offers again';
   el.querySelectorAll('.bubble').forEach((b) => (prevBubbles[b.dataset.seat] = b));
   el.innerHTML = v.players.map((p, i) => {
     const active = v.phase !== 'ended' && v.current === i;
@@ -1186,7 +1205,7 @@ function updatePlayers() {
     const vp = publicVP(v, i);
     const hidden = i === me() ? totalVP(v, i) - vp : 0;
     return `
-      <div class="pcard ${active ? 'active' : ''} ${offline ? 'offline' : ''}" style="--c:${colorHex(p.color)}" data-seat="${i}">
+      <div class="pcard ${active ? 'active' : ''} ${offline ? 'offline' : ''}" ${teamAttrs(p.color)} data-seat="${i}">
         ${active ? '<div class="turn-arrow"></div>' : ''}
         ${avatarHTML(p.avatar, p.color, 44)}
         <div class="info">
@@ -1473,12 +1492,48 @@ function updateLog() {
 }
 
 // ----- trade offer box -------------------------------------------------------
-// Always label the goods from the viewer's perspective.
-function offerLine(give, get) {
+// Also handle the case where a bot closes the entire offer in one action.
+function showCounterResult(view, prev, mine) {
+  const old = prev.trade;
+  if (!old?.counters?.[mine] || view.players[mine]?.openToTrades === false) return;
+  const same = view.trade?.id === old.id;
+  if (same && view.trade.responses[mine] !== 'rejected') return;
+  const trade = view.events.find(e => e.type === 'trade' && e.with != null);
+  const accepted = trade?.with === mine;
+  const expired = (view.trade && !same) || view.current !== old.from || view.events.some(e => e.type === 'offerWithdrawn');
+  const title = accepted ? 'Counteroffer accepted' : expired ? 'Offer closed' : 'Counteroffer declined';
+  const name = playerName(view, old.from);
+  const detail = accepted ? `${name} traded with you.`
+    : trade ? `${name} traded with ${playerName(view, trade.with)}.`
+    : expired ? `The original offer from ${name} ended.`
+    : same ? `${name} kept the original offer open.` : `${name} closed the trade.`;
+
+  const area = ui.querySelector('[data-trade-result]');
+  const notice = document.createElement('div');
+  notice.className = `counter-result panel${accepted ? ' accepted' : ''}`;
+  notice.innerHTML = `${avatarHTML(view.players[old.from].avatar, view.players[old.from].color, 36)}
+    <div><strong>${title}</strong>${detail}</div>
+    <button aria-label="Dismiss trade notification">×</button>`;
+  area.replaceChildren(notice);
+  notice.querySelector('button').onclick = () => notice.remove();
+  setTimeout(() => notice.remove(), 6500);
+}
+
+// Both boxes describe the deal from the viewer's side, including when reviewing a counter.
+function offerLine(give, receive) {
+  const side = (kind, label, hand) => {
+    const goods = RESOURCES.filter(r => hand[r] > 0);
+    return `<div class="side ${kind}">
+      <h4>${label}</h4>
+      <div class="offer-goods ${goods.length > 1 ? 'multiple' : ''}">
+        ${goods.map(r => `<span>${resIcon(r)}<b>${hand[r]}</b> ${RESOURCE_INFO[r].name}</span>`).join('')}
+      </div>
+    </div>`;
+  };
   return `<div class="offer-line">
-    <div class="side"><small>You give</small>${handToHTML(give)}</div>
+    ${side('give', 'You give', give)}
     ${icon('trade')}
-    <div class="side"><small>You get</small>${handToHTML(get)}</div>
+    ${side('receive', 'You receive', receive)}
   </div>`;
 }
 
@@ -1503,7 +1558,7 @@ function updateOffer(review = app.tradeReview) {
     const give = counter ? counter.want : t.give;
     const get = counter ? counter.give : t.want;
     const canPay = canAfford(hand, give);
-    const labels = { accept: 'Accepted', counter: 'Counteroffer', decline: 'Declined', rejected: 'Rejected' };
+    const labels = { accept: 'Accepted', counter: 'Counteroffer', decline: 'Declined', rejected: 'Rejected', closed: 'Trades off' };
     const replies = v.players.map((p, k) => {
       if (k === i) return '';
       const status = t.responses[k];
@@ -1538,15 +1593,15 @@ function updateOffer(review = app.tradeReview) {
   const canPay = canAfford(hand, t.want);
   const messages = {
     accept: 'Accepted. Waiting for confirmation…', decline: 'You declined.',
-    counter: 'Counteroffer sent. Waiting for confirmation…', rejected: 'Your counteroffer was rejected.',
+    counter: 'Counteroffer sent. Waiting for confirmation…', rejected: 'Counteroffer declined. The original offer is still open.',
   };
   el.innerHTML = `<div class="offer-box panel">
     <strong>Offer from ${playerName(v, t.from)}</strong>
     ${offerLine(t.want, t.give)}
-    ${counter ? `<div class="counter-summary">Your counteroffer &nbsp; ${handToHTML(counter.give)} → ${handToHTML(counter.want)}</div>` : ''}
-    ${response ? `<div class="muted">${messages[response]}</div>` : ''}
+    ${counter ? `<div class="counter-summary">Your counteroffer · Give ${handToHTML(counter.give)} · Receive ${handToHTML(counter.want)}</div>` : ''}
+    ${response ? `<div class="${response === 'rejected' ? 'counter-declined' : 'muted'}">${messages[response]}</div>` : ''}
     <div class="offer-actions">
-      ${response === 'accept' ? '' : `<button class="btn good small" data-acc ${canPay ? '' : 'disabled'}>${canPay ? 'Accept' : 'Short on cards'}</button>`}
+      ${response === 'accept' ? '' : `<button class="btn good small" data-acc ${canPay ? '' : 'disabled'}>${!canPay ? 'Short on cards' : counter ? 'Accept original' : 'Accept'}</button>`}
       ${t.counters ? `<button class="btn small" data-counter>${counter ? 'Edit counter' : 'Counteroffer'}</button>` : ''}
       ${response === 'decline' ? '' : `<button class="btn secondary small" data-dec>${counter || response === 'accept' ? 'Withdraw' : 'Decline'}</button>`}
     </div></div>`;
@@ -1590,7 +1645,7 @@ function showTrade(incoming = null) {
           for (const r of RESOURCES) delta[r] = offer.want[r] - offer.give[r];
         }
         let body = incoming
-          ? `<h2>Counteroffer</h2><div class="counter-summary">${playerName(v, incoming.from)} offers ${handToHTML(incoming.give)} for ${handToHTML(incoming.want)}</div>`
+          ? `<h2>Counteroffer</h2><div class="counter-summary">Original offer from ${playerName(v, incoming.from)} · You give ${handToHTML(incoming.want)} · You receive ${handToHTML(incoming.give)}</div>`
           : `<h2>Trade</h2><div class="tabbar"><button class="t ${tab === 'bank' ? 'on' : ''}" data-tab="bank">Bank & harbors</button><button class="t ${tab === 'players' ? 'on' : ''}" data-tab="players">Players</button></div>`;
         body += tradeHandBar(hand, delta);
         const original = incoming && RESOURCES.every((r) => offer.give[r] === incoming.want[r] && offer.want[r] === incoming.give[r]);
@@ -1632,13 +1687,15 @@ function showTrade(incoming = null) {
             </div>`;
           }).join('')}</div>`;
           const covered = canAfford(hand, offer.give);
-          const valid = covered && handTotal(offer.give) > 0 && handTotal(offer.want) > 0;
-          const hint = !covered ? 'Reduce the highlighted amounts to match your hand.'
+          const available = !!incoming || hasTradePartner(v, i);
+          const valid = available && covered && handTotal(offer.give) > 0 && handTotal(offer.want) > 0;
+          const hint = !available ? 'No other players are open to trades. You can still trade with the bank.'
+            : !covered ? 'Reduce the highlighted amounts to match your hand.'
             : incoming ? 'Change either side with + or −. Only the player who made the offer can confirm.'
-            : 'Everyone can accept, decline or counter. Select a reply to review the deal before you confirm.';
+            : 'Players open to trades can accept, decline or counter. Select a reply to review it before confirming.';
           const submit = !incoming ? 'Send offer' : original ? 'Accept original offer' : 'Send counteroffer';
           body += `<label class="field">You give</label>${picker('give', hand)}
-            <label class="field">You get</label>${picker('want', null)}
+            <label class="field">You receive</label>${picker('want', null)}
             <p class="trade-help ${covered ? 'muted' : 'warning'}">${hint}</p>
             <div class="actions"><button class="btn secondary" data-close>Close</button><button class="btn" data-offer ${valid ? '' : 'disabled'}>${submit}</button></div>`;
         }

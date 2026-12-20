@@ -49,7 +49,7 @@ function devOptions(state, p) {
 
 /**
  * Legal actions for player p in a full state.
- * Options: offers (include 1-for-1 offerTrade actions, default false),
+ * Options: offers (include 1-for-1 offers, counters and trade preferences, default false),
  *          discardLimit (max discard combinations, default 60).
  */
 export function legalActions(state, p, { offers = false, discardLimit = 60 } = {}) {
@@ -62,7 +62,8 @@ export function legalActions(state, p, { offers = false, discardLimit = 60 } = {
   if (state.phase === 'play' && state.sub === 'discard' && state.discards[p]) {
     for (const r of discardOptions(hand, state.discards[p], discardLimit)) out.push({ type: 'discard', resources: r });
   }
-  if (state.phase === 'play' && t && t.from !== p) {
+  if (offers && t && t.from !== p) out.push({ type: 'setTradeOpen', open: !pl.openToTrades });
+  if (state.phase === 'play' && t && t.from !== p && pl.openToTrades !== false) {
     if (has(hand, t.want)) out.push({ type: 'respondTrade', id: t.id, accept: true });
     out.push({ type: 'respondTrade', id: t.id, accept: false });
     if (offers) for (const give of RESOURCES) for (const want of RESOURCES) {
@@ -117,7 +118,8 @@ export function legalActions(state, p, { offers = false, discardLimit = 60 } = {
         }
         out.push({ type: 'cancelTrade' });
       }
-      if (offers) for (const give of RESOURCES) for (const want of RESOURCES) {
+      const partner = state.players.some((other, i) => i !== p && other.openToTrades !== false);
+      if (offers && partner) for (const give of RESOURCES) for (const want of RESOURCES) {
         if (give === want || hand[give] < 1) continue;
         out.push({ type: 'offerTrade', give: { ...emptyHand(), [give]: 1 }, want: { ...emptyHand(), [want]: 1 } });
       }

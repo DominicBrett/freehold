@@ -39,7 +39,17 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(scratch, 'trading-' + name + '.png'), (await web.capturePage()).toPNG());
   };
 
-  await run("click('[data-act=rules]')");
+  await run(`
+    click('[data-act=profile]');
+    check(q('[data-c=amber]').title === 'Orange', 'legacy amber profile uses orange');
+    click('[data-c=black]');
+    click('[data-save]');
+    check(q('.profile-chip .av').dataset.team === 'black', 'black profile color');
+    click('[data-act=profile]');
+    click('[data-c=azure]');
+    click('[data-save]');
+    click('[data-act=rules]');
+  `);
   await shot('help');
   await run("click('[data-topic=\"1\"]')");
   await shot('building');
@@ -57,6 +67,8 @@ app.whenReady().then(async () => {
   await run(`
     clearTimeout(s.botTimer);
     s.scheduleBots = () => {};
+    const teams = Array.from(document.querySelectorAll('.pcard'), p => p.dataset.team);
+    check(teams.join() === 'azure,crimson,amber,black', 'distinct blue, red, orange and black seats');
     g.current = 0;
     g.phase = 'play';
     g.sub = 'main';
@@ -136,6 +148,19 @@ app.whenReady().then(async () => {
     s.mySeat = 1;
     s.broadcastState();
     check(q('[data-acc]').disabled, 'short on original terms');
+    check(q('.offer-line .give').textContent.includes('Ore') && q('.offer-line .receive').textContent.includes('Timber'), 'recipient perspective');
+    check(q('[data-trade-open]').ariaChecked === 'true', 'open by default');
+    click('[data-trade-open]');
+    check(!q('.offer-box') && s.state.trade.responses[1] === 'closed', 'withdraw from incoming trade');
+    click('[data-hide]');
+    s.apply(0, { type: 'offerTrade', give: { timber: 1 }, want: { ore: 1 } });
+    check(!q('.offer-box') && q('.hud.scenic'), 'incoming offers stay quiet');
+    click('[data-hide]');
+    click('[data-trade-open]');
+    check(q('.offer-box') && !s.state.trade.responses[1], 'can reply after reopening');
+  `);
+  await shot('incoming');
+  await run(`
     click('[data-counter]');
     check(q('button[data-offer]').disabled, 'cannot counter with missing goods');
     click('[data-side=give][data-r=ore][data-d="-1"]');
@@ -147,16 +172,17 @@ app.whenReady().then(async () => {
     click('button[data-offer]');
     check(s.state.trade.counters[1].give.wool === 1 && s.state.trade.counters[1].want.timber === 2, 'counter terms');
     s.mySeat = 0;
-    s.apply(2, { type: 'respondTrade', id: 1, accept: true });
-    s.apply(3, { type: 'respondTrade', id: 1, accept: false });
+    s.apply(2, { type: 'respondTrade', id: g.trade.id, accept: true });
+    s.apply(3, { type: 'respondTrade', id: g.trade.id, accept: false });
     click('[data-review="2"]');
     check(q('[data-with="2"]') && !q('[data-reject]'), 'review acceptance');
     click('[data-review="1"]');
     check(q('[data-with="1"]') && q('[data-reject]'), 'review counter');
+    check(q('.offer-line .give').textContent.includes('Timber') && q('.offer-line .receive').textContent.includes('Wool'), 'proposer perspective');
   `);
   await shot('review');
   await run(`
-    s.apply(1, { type: 'counterTrade', id: 1, give: { wool: 1 }, want: { timber: 3 } });
+    s.apply(1, { type: 'counterTrade', id: g.trade.id, give: { wool: 1 }, want: { timber: 3 } });
     check(!q('[data-with]'), 'changed terms need another review');
     click('[data-review="1"]');
     click('[data-with="1"]');
@@ -164,9 +190,27 @@ app.whenReady().then(async () => {
     s.act({ type: 'offerTrade', give: { timber: 1 }, want: { ore: 1 } });
     s.mySeat = 2;
     s.broadcastState();
+    const id = s.state.trade.id;
+    s.act({ type: 'counterTrade', id, give: { ore: 1 }, want: { clay: 1 } });
+    s.apply(0, { type: 'rejectCounter', id, with: 2, counterId: s.state.trade.counters[2].id });
+    check(q('.counter-declined') && q('.counter-result').textContent.includes('declined'), 'explicit rejection');
+    check(q('.counter-result').getBoundingClientRect().bottom < q('.offer-box').getBoundingClientRect().top, 'notice clears original trade');
+  `);
+  await shot('rejected');
+  await run(`
+    click('.counter-result button');
+    s.act({ type: 'counterTrade', id: g.trade.id, give: { ore: 1 }, want: { clay: 1 } });
     click('[data-counter]');
     s.apply(0, { type: 'cancelTrade' });
     check(!q('[data-key=trade]') && !q('.offer-box') && !q('.toast.err'), 'close stale editor');
+    check(q('.counter-result').textContent.includes('declined'), 'rejection survives the offer closing');
+    check(q('[data-log]').textContent.includes('counteroffer'), 'persistent activity history');
+  `);
+  await shot('closed');
+  await run(`
+    s.apply(0, { type: 'offerTrade', give: { timber: 1, grain: 1, clay: 1, wool: 1 }, want: { ore: 2 } });
+    check(q('.receive .offer-goods').scrollWidth <= q('.receive .offer-goods').clientWidth, 'multiple goods fit');
+    s.apply(0, { type: 'cancelTrade' });
   `);
   await run(`
     s.mySeat = 0;
@@ -177,6 +221,7 @@ app.whenReady().then(async () => {
     check(q('[data-a=dev]:disabled').ariaDescription.includes('empty'), 'empty development deck');
   `);
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log('Trading, guide, emotes, muting and affordability passed in Electron.');
-  app.exit(0);
+  console.log('Colors, trading, guide, emotes, muting and affordability passed in Electron.');
+  win.destroy();
+  app.quit();
 }).catch(error => { console.error(error); app.exit(1); });

@@ -143,7 +143,7 @@ Actions (see `HANDLERS` in `src/game/rules.js`):
 placeSettlement {vertex}   placeRoad {edge}   placeCity {vertex}   roll   endTurn
 buyDev   playDev {card, resource? (monopoly), resources? [r, r] (yearOfPlenty)}
 moveRaider {hex}   steal {target}   discard {resources}   endRoadBuilding
-bankTrade {give, get}   offerTrade {give, want}   respondTrade {id, accept}
+setTradeOpen {open}   bankTrade {give, get}   offerTrade {give, want}   respondTrade {id, accept}
 counterTrade {id, give, want}   rejectCounter {id, with, counterId}
 confirmTrade {id, with, counterId?}   cancelTrade
 ```

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HostSession, ClientSession, PROTOCOL } from '../src/net/session.js';
+import { PLAYER_COLORS } from '../src/game/constants.js';
 
 // Keep both session implementations and replace only the network transport.
 async function table() {
@@ -77,6 +78,12 @@ test('the host routes private counteroffers and confirms the chosen exchange for
   host.state.bank.wool--;
   seller.act({ type: 'offerTrade', give: { grain: 1 }, want: { clay: 1 } });
   const id = buyer.view.trade.id;
+  buyer.act({ type: 'setTradeOpen', open: false });
+  assert.equal(buyer.view.trade, null);
+  assert.equal(seller.view.trade.responses[buyer.mySeat], 'closed');
+  buyer.act({ type: 'setTradeOpen', open: true });
+  assert.equal(buyer.view.trade.id, id);
+  assert.equal(seller.view.trade.responses[buyer.mySeat], undefined);
   buyer.act({ type: 'counterTrade', id, give: { wool: 1 }, want: { grain: 2 } });
   assert.deepEqual(host.view.trade.counters, {});
   const counter = seller.view.trade.counters[buyer.mySeat];
@@ -97,7 +104,22 @@ test('previewing a scheduled bot move does not consume its offer', () => {
   Object.assign(host.state, { current: 1, phase: 'play', sub: 'main', turnNumber: 2 });
   host.state.players[1].hand.grain = 2;
   host.state.bank.grain -= 2;
+  host.act({ type: 'setTradeOpen', open: false });
+  assert.equal(host.findBotMove(true).action.type, 'endTurn');
+  host.act({ type: 'setTradeOpen', open: true });
   const preview = host.findBotMove(true);
   assert.equal(preview.action.type, 'offerTrade');
   assert.deepEqual(host.findBotMove(), preview);
+});
+
+test('bots choose unused blue, red, orange and black pieces for every host color', () => {
+  const palette = ['azure', 'crimson', 'amber', 'black'];
+  for (const { id: color } of PLAYER_COLORS) {
+    const host = new HostSession({ online: false, profile: { name: 'Host', color, avatar: 0 } });
+    for (let i = 0; i < 3; i++) host.addBot();
+    const colors = host.lobby.seats.map(seat => seat.profile.color);
+    assert.equal(new Set(colors).size, 4);
+    assert.equal(colors[0], color);
+    assert.deepEqual(colors.slice(1), palette.filter(id => id !== color).slice(0, 3));
+  }
 });
