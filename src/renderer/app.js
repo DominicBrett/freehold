@@ -20,7 +20,7 @@ import { portrait, AVATARS, AVATAR_COUNT } from '../ui/avatars.js';
 import { audio } from '../audio/audio.js';
 import { devCardHTML } from '../ui/cards.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const $ = (sel, root = document) => root.querySelector(sel);
 const ui = $('#ui');
 const modalRoot = $('#modal-root');

@@ -4,18 +4,18 @@ An original peer-to-peer hex-island trading and building game for Windows. You s
 
 ## Download and play (Windows)
 
-**[⬇ Download FREEHOLD for Windows](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Setup-1.0.0.exe)**
+**[⬇ Download FREEHOLD for Windows](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Setup-1.1.0.exe)**
 
 You don't need anything else installed. Steps:
 
-1. Click the download link above. Your browser saves `FREEHOLD-Setup-1.0.0.exe`, usually to your **Downloads** folder.
+1. Click the download link above. Your browser saves `FREEHOLD-Setup-1.1.0.exe`, usually to your **Downloads** folder.
 2. Open the file by double-clicking it.
 3. Windows may show a blue box saying **"Windows protected your PC"**. This happens because the game is new and not signed by a large company. Click **More info**, then **Run anyway**.
 4. Follow the installer. Click **Next** and then **Install**. The game starts when the installer finishes.
 5. To play again later, double-click **FREEHOLD** on your Desktop, or type `FREEHOLD` into the Windows search bar.
 
 **Prefer not to install anything?** Download the
-[portable version](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Portable-1.0.0.exe)
+[portable version](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Portable-1.1.0.exe)
 instead. It's a single file that runs when you double-click it. The first start takes a few seconds.
 
 All versions are on the [Releases page](https://github.com/DominicBrett/freehold/releases).
