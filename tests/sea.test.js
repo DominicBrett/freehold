@@ -5,6 +5,8 @@ import { GEO, generateMap } from '../src/game/board.js';
 import { berth, terminal, harborOwner, portRoute, nextCall, freightPosition } from '../src/render/harbor.js';
 import { patrolPose, salvos, battle } from '../src/render/patrol.js';
 import { flightPath } from '../src/render/birds.js';
+import { whaleBeach } from '../src/render/terrain.js';
+import { BeachedWhale, whaleVisit } from '../src/render/whale.js';
 
 function coastline() {
   return generateMap(512)
@@ -98,22 +100,80 @@ test('the hook unloads onto one bay, picks up the other crate and sets it on dec
 test('patrols meet offshore, exchange salvos, and leave no lingering effects', () => {
   const scene = new Group();
   const update = battle(scene, new Texture());
+  // Seed 42 has two battles separated by three peaceful passes.
   let frames = 0;
-  for (let i = 0; i < 2600; i++) {
+  const firing = new Set();
+  for (let i = 0; i < 7500; i++) {
     const t = i / 20;
-    const a = patrolPose(t, false),
-      b = patrolPose(t, true);
+    const a = patrolPose(t, false, 42),
+      b = patrolPose(t, true, 42);
     assert.ok(Math.hypot(a.x, a.z) > 6.6 && Math.hypot(b.x, b.z) > 7.8);
-    update(a.clock, t);
+    update(t, a, b);
+    assert.equal(a.furled, b.furled);
+    if (a.recoil) firing.add('inner');
+    if (b.recoil) firing.add('outer');
     if (scene.children.some((o) => o.visible)) {
       frames++;
+      assert.ok(t < 40 || t > 340);
+      assert.ok(a.furled > 0);
       assert.ok(Math.hypot(a.x - b.x, a.z - b.z) < 1.8);
       assert.ok(Math.cos(a.yaw - b.yaw) < -0.96);
       assert.ok(a.clock >= salvos[0] && a.clock < salvos.at(-1) + 2.5);
     }
   }
+  assert.deepEqual(firing, new Set(['inner', 'outer']));
   assert.ok(frames > 300 && frames < 500);
   assert.ok(scene.children.every((o) => !o.visible));
+});
+
+test('a whale visits for three consecutive turns at a quiet beach between piers', () => {
+  const docks = coastline().map((port) => port.dock);
+  const starts = new Set();
+  for (let seed = 0; seed < 32; seed++) {
+    const { x, z } = whaleBeach(generateMap(seed), () => 4.8);
+    assert.ok(docks.every((dock) => Math.hypot(dock.x - x, dock.z - z) > 1.4));
+    for (const first of [1, 61]) {
+      const turns = Array.from({ length: 60 }, (_, i) => first + i);
+      const visits = turns.filter((turn) => whaleVisit(seed, turn) != null);
+      const start = visits[0];
+      assert.deepEqual(visits, [start, start + 1, start + 2]);
+      starts.add(start - first);
+    }
+  }
+  assert.ok(starts.size > 10);
+});
+
+test('whale arrival, time ashore, reconnect, departure and reset follow the public turn', () => {
+  const seed = 79, beach = whaleBeach(generateMap(seed), () => 4.8);
+  const whale = new BeachedWhale(new Group(), seed, beach, new Texture());
+  const sync = (turnNumber, phase = 'play') => whale.sync({ phase, turnNumber });
+  sync(8, 'setup');
+  assert.equal(whale.root.visible, false);
+  sync(7);
+  assert.equal(whale.root.visible, false);
+  sync(8);
+  assert.ok(whale.root.visible && whale.body.position.z > 0.5);
+  whale.update(2);
+  sync(8);
+  whale.update(2);
+  assert.equal(whale.body.position.z, 0);
+  whale.update(300);
+  sync(9);
+  sync(10);
+  assert.ok(whale.root.visible && whale.body.position.y > 0);
+  whale.reset();
+  assert.equal(whale.root.visible, false);
+  sync(10);
+  assert.ok(whale.root.visible && whale.body.position.z === 0);
+  sync(11);
+  whale.update(1);
+  assert.ok(whale.body.position.z > 0);
+  sync(11);
+  whale.update(1);
+  assert.equal(whale.root.visible, false);
+  sync(9);
+  sync(9, 'ended');
+  assert.equal(whale.root.visible, false);
 });
 
 test('flocks cross in formation, leave the map and return on a different heading', () => {

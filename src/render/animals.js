@@ -14,7 +14,7 @@ const breeds = {
 
 // Each section is longitudinal position, centre height, depth and half-width.
 // Use a continuous hide so shoulders, flank and rump share smooth normals.
-function hide(sections, coat, fleece = false, subdivisions = 1) {
+export function hide(sections, coat, fleece = false, subdivisions = 1) {
   if (subdivisions > 1) {
     // Fair the profile through each station to round the shoulder and haunch.
     const curve = new THREE.CatmullRomCurve3(sections.map(([x, y, h]) => new THREE.Vector3(x, y, h)));

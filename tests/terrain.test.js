@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Group, Texture, Vector3 } from 'three';
 import { GEO, makeRng } from '../src/game/board.js';
 import { TERRAIN } from '../src/game/constants.js';
 import { TAU, TOP } from '../src/render/geo.js';
-import { surface, clearSite, MILL } from '../src/render/terrain.js';
+import { surface, clearSite, MILL, mineEyes } from '../src/render/terrain.js';
 import { worldScale } from '../src/render/optics.js';
 
 test('each biome meets the road bed at the same height along every edge', () => {
@@ -34,6 +35,25 @@ test('each corner reserves a city footprint and the mill clears those sites', ()
     assert.equal(clearSite(v.x * .66, v.y * .66, .295), true);
   }
   assert.ok(clearSite(MILL.x, MILL.z, .295 + .274));
+});
+
+test('one mine per board has eyes that blink together and reopen', () => {
+  const sites = [{}, ...[1, 2, 3].map((x) => ({ entrance: new Vector3(x, 0, 0) }))];
+  const locations = new Set();
+  for (let seed = 1; seed <= 16; seed++) {
+    const group = new Group();
+    const blink = mineEyes(group, seed, sites, new Texture());
+    assert.equal(group.children.length, 1);
+    const eyes = group.children[0];
+    locations.add(eyes.position.x);
+    let closed = 0;
+    for (let i = 0; i < 200; i++) {
+      blink(i / 20, 0.05);
+      if (!eyes.visible) closed++;
+    }
+    assert.ok(closed > 0 && closed < 20);
+  }
+  assert.deepEqual(locations, new Set([1, 2, 3]));
 });
 
 test('HDR target keeps native 1440p and bounds allocations at higher resolutions', () => {

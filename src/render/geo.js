@@ -9,9 +9,10 @@ export const smooth = (a, b, v) => THREE.MathUtils.smoothstep(v, a, b);
 
 // Reuse the granite's luminance for fine surface variation on small models.
 // Project in local space so the detail travels with each articulated part.
-export function weather(material, atlas) {
+export function weather(material, atlas, strength = 1) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.grainAtlas = { value: atlas };
+    shader.uniforms.grainStrength = { value: strength };
     const vars = 'varying vec2 detailPos;\n';
     shader.vertexShader =
       vars +
@@ -24,14 +25,14 @@ export function weather(material, atlas) {
       );
     shader.fragmentShader =
       vars +
-      'uniform sampler2D grainAtlas;\n' +
+      'uniform sampler2D grainAtlas; uniform float grainStrength;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
       #include <color_fragment>
       vec2 detail=abs(fract(detailPos*2.7)-.5);
       float mottling=texture2D(grainAtlas,vec2(.35,.025)+detail*vec2(.593,.88)).g;
-      diffuseColor.rgb*=clamp(.66+1.38*mottling,.58,1.52);
+      diffuseColor.rgb*=mix(1.,clamp(.66+1.38*mottling,.58,1.52),grainStrength);
     `,
       );
   };
@@ -111,6 +112,7 @@ export function beam(color, start, end, r, tip = r, n = 6) {
 export function disposeGroup(group, keep = new Set()) {
   const items = new Set();
   group.traverse((o) => {
+    if (o.isInstancedMesh) items.add(o);
     if (o.geometry && !o.isSprite) items.add(o.geometry);
     if (o.customDepthMaterial) items.add(o.customDepthMaterial);
     if (o.material) {

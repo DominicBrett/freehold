@@ -6,7 +6,7 @@ import { GEO } from '../game/board.js';
 import { RESOURCES, TERRAIN, PLAYER_COLORS } from '../game/constants.js';
 import * as D from './geo.js';
 import { TOP as TILE_TOP, canvasTexture } from './geo.js';
-import { landscape, MILL } from './terrain.js';
+import { landscape, MILL, mineEyes } from './terrain.js';
 import { createOptics } from './optics.js';
 import { ocean } from './ocean.js';
 import { robber } from './robber.js';
@@ -14,6 +14,7 @@ import { highway, town, pier, mill, furnace } from './pieces.js';
 import { Wildlife } from './life.js';
 import { Traders } from './trade.js';
 import { seaTraffic } from './sea.js';
+import { BeachedWhale } from './whale.js';
 import { terminal, harborOwner } from './harbor.js';
 
 // Island outline: distance from the centre to the coast for a given angle.
@@ -367,8 +368,11 @@ export class BoardView {
     const statics = [];
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
     D.weather(mat, this.groundMap);
-    const surfaces = landscape(this.boardGroup, board, rand, coastRadius, this.groundMap, statics, this.time);
+    const { surfaces, beach } = landscape(
+      this.boardGroup, board, rand, coastRadius, this.groundMap, statics, this.time,
+    );
     this.surfaces = surfaces;
+    this.animated.push(mineEyes(this.boardGroup, board.seed, surfaces));
     this.wildlife = new Wildlife(this.boardGroup, board, surfaces, (...args) => this.dust(...args));
     D.weather(this.wildlife.mat, this.groundMap);
     this.tokenMeshes = [];
@@ -380,6 +384,8 @@ export class BoardView {
       g.fillStyle = fill;
       g.fillRect(0, 0, 64, 64);
     });
+    this.whale = new BeachedWhale(this.boardGroup, board.seed, beach, this.smokeTex);
+    D.weather(this.whale.body.material, this.groundMap, 0.33);
     for (const h of GEO.hexes) {
       const { terrain, number } = board.hexes[h.id];
       if (number) {
@@ -529,6 +535,7 @@ export class BoardView {
     }
     this.traders.sync(state);
     this.wildlife.sync(state);
+    this.whale.sync(state);
     this.moveRobber(state.raider, this.animateNew);
     this.animateNew = true;
   }
@@ -536,6 +543,7 @@ export class BoardView {
   clearPieces() {
     this.traders.reset();
     this.wildlife?.reset();
+    this.whale?.reset();
     for (const port of this.ports || []) port.setOwner(null);
     this.traffic.reset();
     for (const m of this.pieceMeshes.buildings.values()) this.piecesGroup.remove(m);
@@ -939,8 +947,9 @@ export class BoardView {
     const t = (now - this.t0) / 1000;
     this.time.value = t;
     this.robber.userData.beacon.intensity = 0.118 + 0.021 * Math.sin(t * 10) + 0.014 * Math.sin(t * 21);
-    this.traffic(t, dt, this.ports);
+    this.traffic(t, dt, this.ports, this.board.seed);
     this.wildlife?.update(t, dt);
+    this.whale.update(dt);
     this.traders.update(dt);
     for (const update of this.animated) update(t, dt);
     // animations may start new animations (e.g. dust after a drop), so collect those separately

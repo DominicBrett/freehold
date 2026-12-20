@@ -59,9 +59,10 @@ export function seaTraffic(scene, atlas) {
   const fly = birds(scene),
     fire = battle(scene, mist);
   let time = 0;
-  function update(t, dt, ports) {
+  function update(t, dt, ports, seed) {
     time += dt;
-    const inner = patrolPose(time, false);
+    const inner = patrolPose(time, false, seed);
+    const outer = patrolPose(time, true, seed);
     for (const port of ports) if (port.active) port.transfer();
     boats.forEach((b, i) => {
       const { root, boat, sails, streamers, freight, wake, kind } = b;
@@ -72,7 +73,7 @@ export function seaTraffic(scene, atlas) {
         pose = portRoute(ports, phase, b.call);
         if (pose.transfer != null) b.call.port.transfer(pose.transfer);
       } else if (kind === 'patrol') {
-        pose = i === 5 ? inner : patrolPose(time, true);
+        pose = i === 5 ? inner : outer;
       } else {
         const a = (i * TAU) / 3 - time * 0.047;
         pose = { x: 8.97 * Math.cos(a), z: 8.97 * Math.sin(a), yaw: -a + Math.PI / 2, speed: 0.91 };
@@ -81,7 +82,7 @@ export function seaTraffic(scene, atlas) {
       root.rotation.y = pose.yaw;
       const roll = 0.21 + pose.speed * 0.79;
       boat.position.y = Math.sin(t * 1.8 + i * 6) * 0.018 * roll;
-      boat.rotation.x = Math.sin(t * 1.3 + i * 3) * 0.104 * roll;
+      boat.rotation.x = Math.sin(t * 1.3 + i * 3) * 0.104 * roll + (pose.recoil ?? 0);
       boat.rotation.z = Math.sin(t * 1.7 + i * 5) * 0.054 * roll;
       sails.morphTargetInfluences[0] = pose.furled ?? 0;
       streamers.morphTargetInfluences[0] = 0.5 + 0.42 * Math.sin(t * 5 + i) + 0.08 * Math.sin(t * 11);
@@ -90,7 +91,7 @@ export function seaTraffic(scene, atlas) {
       wake.scale.z = 1 + Math.sin(4 * t + i) * 0.08;
       wake.scale.x = 0.52 + 0.48 * pose.speed;
     });
-    fire(inner.clock, time);
+    fire(time, inner, outer);
     fly(time);
   }
   update.reset = () => {

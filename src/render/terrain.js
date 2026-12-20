@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GEO } from '../game/board.js';
-import { TAU, TOP, smooth, paint, column, box, beam, finish, model } from './geo.js';
+import { TAU, TOP, smooth, paint, column, box, beam, finish, model, makeRand, canvasTexture } from './geo.js';
 import { vegetation } from './foliage.js';
 
 const materials = ['pasture', 'forest', 'fields', 'hills', 'mountains', 'desert'];
@@ -244,6 +244,18 @@ function rocks(parts, rand, x, y, z, r, base) {
   parts.push(boulder.rotateY(angle).translate(x, y, z));
 }
 
+// The outermost capes without a pier have room between the road and the
+// water for a whale. Keep a strip of sand clear along the chosen waterline.
+export function whaleBeach(board, radius) {
+  const capes = GEO.coastal.filter(
+    (e) => Math.hypot(e.x, e.y) > 4.3 && !board.harbors.some((p) => p.edge === e.id),
+  );
+  const edge = capes[Math.floor(makeRand(board.seed ^ 0xb34c)() * capes.length)];
+  const angle = Math.atan2(edge.y, edge.x);
+  const r = radius(angle) - 0.125;
+  return { angle, x: Math.cos(angle) * r, z: Math.sin(angle) * r };
+}
+
 function shoreline(parts, trees, radius, board, rand) {
   // Leave both approaches to each landing clear.
   const paths = board.harbors.flatMap(({ edge }) => {
@@ -261,6 +273,13 @@ function shoreline(parts, trees, radius, board, rand) {
       w = GEO.vertices[e.b];
     return new THREE.Line3(new THREE.Vector3(v.x, 0, v.y), new THREE.Vector3(w.x, 0, w.y));
   });
+  const beach = whaleBeach(board, radius);
+  const ends = [-0.51, 0.46].map((d) => new THREE.Vector3(
+    beach.x + d * Math.sin(beach.angle),
+    0,
+    beach.z - d * Math.cos(beach.angle),
+  ));
+  const strand = new THREE.Line3(...ends);
   const pt = new THREE.Vector3(),
     nearest = new THREE.Vector3();
   for (let j = 0; j < 83; j++) {
@@ -277,6 +296,7 @@ function shoreline(parts, trees, radius, board, rand) {
       const size = 0.018 + rand() ** 2 * (outcrop ? 0.172 : 0.071);
       pt.set(x, 0, z);
       const footprint = y > 0.19 && i % 2 === 0 ? 0.112 : size;
+      if (strand.closestPointToPoint(pt, true, nearest).distanceTo(pt) < 0.2 + footprint) continue;
       if (
         paths.some((path) => path.closestPointToPoint(pt, true, nearest).distanceTo(pt) < 0.092 + footprint)
       )
@@ -299,6 +319,7 @@ function shoreline(parts, trees, radius, board, rand) {
       }
     }
   }
+  return beach;
 }
 
 function ruins(parts, h, height, rand) {
@@ -345,6 +366,63 @@ function ruins(parts, h, height, rand) {
   }
 }
 
+function eyeTexture() {
+  return canvasTexture(256, 160, (g) => {
+    for (const side of [-1, 1]) {
+      g.save();
+      g.translate(128 + side * 47, 80);
+      g.rotate(-side * 0.22);
+      const glow = g.createRadialGradient(0, 0, 3, 0, 0, 74);
+      glow.addColorStop(0, '#ff982d59');
+      glow.addColorStop(0.35, '#ff630020');
+      glow.addColorStop(0.68, '#ff440005');
+      glow.addColorStop(1, '#ff290000');
+      g.fillStyle = glow;
+      g.fillRect(-74, -74, 148, 148);
+      g.beginPath();
+      g.ellipse(0, 0, 31, 19, 0, 0, TAU);
+      g.fillStyle = '#ffcb52';
+      g.fill();
+      g.beginPath();
+      g.ellipse(0, 0, 5, 18, side * 0.22, 0, TAU);
+      g.fillStyle = '#210900';
+      g.fill();
+      g.restore();
+    }
+  });
+}
+
+// Paint both eyes on one plane just inside the timber frame. The halo also
+// works without the high-quality bloom pass and is occluded by the lintel.
+export function mineEyes(group, seed, surfaces, map = eyeTexture()) {
+  const rand = makeRand(seed ^ 0xeca7);
+  const mines = surfaces.filter((s) => s.entrance);
+  const mine = mines[Math.floor(rand() * mines.length)];
+  const eyes = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.136, 0.085),
+    new THREE.MeshBasicMaterial({
+      map,
+      color: new THREE.Color(3.8, 2.1, 0.8),
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  eyes.position.copy(mine.entrance);
+  eyes.position.y += 0.066;
+  eyes.position.z += 0.075;
+  group.add(eyes);
+  let next = 3 + rand() * 5;
+  return (t, dt) => {
+    next -= dt;
+    if (next < -0.23) next = rand() < 0.15 ? 0.16 : 3 + rand() * 5;
+    const open = 1 - smooth(0, 0.065, -next) + smooth(0.115, 0.23, -next);
+    eyes.scale.y = open;
+    eyes.visible = open > 0.01;
+    eyes.material.opacity = open * (0.92 + 0.08 * Math.sin(t * 2.6));
+  };
+}
+
 function wheat(h, site, rand, trees) {
   const { angle, height } = site;
   const c = Math.cos(angle),
@@ -388,6 +466,7 @@ export function landscape(group, board, rand, radius, map, parts, time) {
         z = rand() * 1.86 - 0.93;
       const dist = extent(x, z);
       if (dist > 0.828 || !clearSite(x, z, 0.31) || Math.hypot(x - 0.315, z - 0.105) < 0.117) continue;
+      if (alpine && z > 0.48 && Math.abs(x) < 0.13) continue; // Mine track
       const X = h.x + x,
         Z = h.y + z,
         y = height(x, z);
@@ -502,10 +581,11 @@ export function landscape(group, board, rand, radius, map, parts, time) {
         rails.push(box('#99633d', 0, -0.006, 0.019 + i * 0.038, 0.125, 0.016, 0.019));
       for (const k of [-1, 1]) rails.push(box('#454349', 0.041 * k, 0.003, 0.097, 0.009, 0.011, 0.194));
       mouth.push(finish(rails).rotateX(0.22).translate(0, 0.021, 0.071));
-      parts.push(finish(mouth).translate(h.x, height(0, 0.52) - 0.003, h.y + 0.52));
+      site.entrance = new THREE.Vector3(h.x, height(0, 0.52) - 0.003, h.y + 0.52);
+      parts.push(finish(mouth).translate(...site.entrance.toArray()));
     }
   }
-  shoreline(parts, trees, radius, board, rand);
+  const beach = shoreline(parts, trees, radius, board, rand);
   group.add(trees.mesh());
-  return surfaces;
+  return { surfaces, beach };
 }

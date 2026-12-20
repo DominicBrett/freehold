@@ -1,23 +1,32 @@
 import * as THREE from 'three';
-import { TAU, smooth } from './geo.js';
+import { TAU, smooth, makeRand } from './geo.js';
 
 // Counter-rotating patrols meet on opposite sides of the island each time.
 // They shorten sail for the pass, keeping the shipping lane clear.
 const PERIOD = 82;
-export function patrolPose(seconds, outside) {
+export function patrolPose(seconds, outside, seed) {
   const phase = (seconds - 28) / PERIOD;
   const encounter = Math.round(phase);
   const delta = phase - encounter;
   const clock = delta * PERIOD;
   const slowed = delta - (0.64 * Math.sin(TAU * delta)) / TAU;
   const direction = outside ? -1 : 1;
-  const a = 0.12 + direction * Math.PI * (encounter + slowed);
+  // Meet off the corners of the island, clear of the side panels.
+  const a = -0.79 + direction * Math.PI * (encounter + slowed);
   const r = outside ? 7.94 : 6.85;
+  // Both captains make the same decision for the whole pass, even after a
+  // dropped frame. On most passes they simply sail by one another.
+  const engaged = seed != null && Math.abs(clock) < 9 && makeRand(seed ^ (0x7135 + encounter))() < 0.25;
+  const last = engaged ? salvos.findLast((s, i) => i % 2 === Number(outside) && s <= clock) : undefined;
+  const shotAge = last == null ? -1 : clock - last;
   return {
     x: r * Math.cos(a),
     z: r * Math.sin(a),
     yaw: -a - (direction * Math.PI) / 2,
     speed: 0.61 - 0.39 * Math.cos(TAU * delta),
+    furled: engaged ? 0.57 * (1 - smooth(4.5, 9, Math.abs(clock))) : 0,
+    recoil: shotAge < 0 ? 0 : 0.14 * Math.sin(shotAge * 7) * Math.exp(-shotAge * 2.6),
+    shotAge,
     clock,
   };
 }
@@ -44,6 +53,7 @@ function broadside(group, smokeMap, slot) {
     return sprite;
   };
   const flash = mist(0xff952b, true);
+  flash.material.color.multiplyScalar(3);
   flash.renderOrder = 3;
   const smoke = [mist(0xc3b7a0), mist(0xffedd4), mist(0x918778)];
   const splash = mist(0xeaffff);
@@ -87,7 +97,7 @@ function broadside(group, smokeMap, slot) {
     ball.position.lerpVectors(start, end, f);
     ball.position.y += 0.89 * f * (1 - f);
     flash.visible = age < 0.21;
-    flash.scale.setScalar(0.37 + age * 0.9);
+    flash.scale.setScalar(0.24 + age * 0.45);
     flash.material.opacity = 1 - smooth(0.07, 0.21, age);
     flash.position.lerpVectors(start, end, 0.035);
     smoke.forEach((puff, i) => {
@@ -132,10 +142,10 @@ export function battle(scene, smokeMap) {
     scene.add(g);
     return broadside(g, smokeMap, i % 3);
   });
-  return (clock, time) => {
-    for (let side = 0; side < 2; side++) {
-      const last = salvos.findLast((s, i) => i % 2 === side && s <= clock);
-      for (let n = 0; n < 3; n++) shots[side * 3 + n](clock - last - n * 0.155, time, !!side);
+  return (time, inner, outer) => {
+    for (let n = 0; n < 3; n++) {
+      shots[n](inner.shotAge - n * 0.155, time, false);
+      shots[3 + n](outer.shotAge - n * 0.155, time, true);
     }
   };
 }
