@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HostSession, ClientSession, PROTOCOL } from '../src/net/session.js';
 import { PLAYER_COLORS } from '../src/game/constants.js';
+import { matchRecord, summarize } from '../src/game/matches.js';
+import { saveResult, loadMatches } from '../src/renderer/history.js';
 
 // Keep both session implementations and replace only the network transport.
 async function table(options = {}) {
@@ -39,6 +41,82 @@ async function table(options = {}) {
   }
   return { host, join };
 }
+
+test('host and rejoining guest save the same match once from their own seats, including bot games', async () => {
+  const { host, join } = await table({ online: true, turnTimer: 0, winPoints: 5 });
+  host.scheduleBots = () => {};
+  let now = 1000;
+  host.now = () => now;
+  host.addBot(5);
+  const guest = await join('guest');
+  host.start();
+  assert.equal(guest.mySeat, 2);
+  assert.equal(matchRecord(host, host.view), null);
+  assert.equal(guest.view.match, undefined, 'counters are only sent at game over');
+  playFrom(host, 2, 'main');
+  host.state.players[0].hand.wool = 1;
+  host.state.players[2].hand.ore = 5;
+  guest.act({ type: 'offerTrade', give: { ore: 1 }, want: { wool: 1 } });
+  host.act({ type: 'respondTrade', id: 1, accept: true });
+  guest.act({ type: 'confirmTrade', id: 1, with: 0 });
+  host.onPeerLeave('guest');
+  host.apply(2, { type: 'bankTrade', give: 'ore', get: 'grain' });
+  const returned = await join('guest');
+  assert.equal(returned.mySeat, 2);
+  host.state.buildings = {
+    30: { owner: 2, type: 'settlement' }, 19: { owner: 2, type: 'city' },
+    20: { owner: 0, type: 'settlement' },
+  };
+  host.state.players[2].dev = [{ type: 'market', turn: 1 }];
+  host.state.players[2].hand.ore = 3;
+  host.state.players[2].hand.grain = 2;
+  const data = new Map();
+  const storage = {
+    get length() { return data.size; }, key: i => Array.from(data.keys())[i],
+    getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v),
+  };
+  returned.on('state', view => saveResult(returned, view, storage));
+  now += 125000;
+  returned.act({ type: 'placeCity', vertex: 30 });
+  const hosted = matchRecord(host, host.view);
+  assert.equal(hosted.mode, 'host');
+  assert.equal(hosted.me, 0);
+  assert.equal(hosted.winner, 2);
+  assert.equal(hosted.details.playerTrades, 1);
+  assert.equal(hosted.details.bankTrades, 0);
+  assert.equal(summarize([hosted]).winRate, 0);
+  now += 30000;
+  host.broadcastState();
+  host.onPeerLeave('guest');
+  const late = await join('guest');
+  saveResult(late, late.view, storage);
+  const matches = loadMatches(storage);
+  assert.equal(matches.length, 1);
+  const [joined] = matches;
+  assert.equal(joined.id, hosted.id);
+  assert.equal(joined.mode, 'join');
+  assert.equal(joined.details.duration, 125000);
+  assert.equal(joined.details.bankTrades, 1);
+  assert.equal(joined.details.playerTrades, 1);
+  assert.equal(joined.players[1].difficulty, 5);
+  assert.equal(joined.players[2].vp, 5);
+  assert.equal(joined.players[2].hidden, 1);
+  assert.deepEqual(joined.players, hosted.players);
+  assert.equal(summarize(matches).winRate, 100);
+  assert.doesNotMatch(JSON.stringify(joined), /"(token|peerId|dev|chat|hand|secret)":/);
+  const legacy = matchRecord(late, { ...late.view, match: undefined });
+  assert.equal(legacy.details, null);
+  assert.equal(summarize([legacy]).wins, 1);
+
+  // The same seats and map in a rematch must start a new record.
+  host.lobby.started = false;
+  host.start();
+  assert.notEqual(host.match.id, hosted.id);
+  assert.equal(host.match.players[2].bankTrades, 0);
+  assert.equal(host.match.players[2].playerTrades, 0);
+  assert.equal(loadMatches(storage).length, 1, 'unfinished rematch');
+  host.leave();
+});
 
 test('mute follows the sender across lobby changes and stays local to the viewer', async () => {
   const { host, join } = await table();

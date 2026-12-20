@@ -30,6 +30,17 @@ Everyone needs an internet connection to play online. There are no accounts and 
 
 To uninstall, open **Settings → Apps** in Windows, find **FREEHOLD** and click **Uninstall**.
 
+### Learn the game
+
+Choose **Tutorial** on the main menu for a guided, six-point game on the island. Follow the gold markers to place your opening pieces, collect resources, move the Robber, trade with the bank and a rival, upgrade a city and earn Grand Road. Dice and rival moves are scripted. Use **Back** to repeat a step or **Exit tutorial** to return to the menu. **How to play** remains available as a reference during a match.
+
+### Stats and match history
+
+- **Stats** shows your win rate, streaks, average victory points, buildings, awards, trading, development cards and Robber activity. Production counts cards earned from dice rolls. The dice chart includes every player's rolls. Awards count when you hold them at the end.
+- **Match history** lists completed games newest first. Expand a game to see the final standings, hidden points, bot levels, your activity and the dice distribution. Filter either page by practice difficulty or by online play, including hosted and joined games.
+- Results are saved locally for this FREEHOLD profile when it receives the final score. Changing your display name keeps your history. A reconnect can recover the result while the host still has the match open. If the host has already closed the game or started a rematch, an offline player cannot retrieve the missing result. Older hosts provide final standings only.
+- Tutorials and unfinished matches stay out of both pages. No account or history sync is required.
+
 ### Bot difficulty
 
 In an online lobby, the host can add a bot and choose its level beside its name. Everyone can see the levels. They stay fixed during play and carry over to a rematch. New bots and stand-ins for disconnected players default to **3 · Skilled**.
@@ -78,6 +89,7 @@ These animations run locally and leave resources, turn timing and scoring unchan
 npm install
 npm test          # wildlife, routes, rules, harness and every tests/scenarios/**/*.json
 npm run build && npx --no-install electron tests/trading-ui.cjs  # offscreen Windows UI checks
+npx --no-install electron tests/progress-ui.cjs  # tutorial, stats and match history
 npx --no-install electron tests/audio-ui.cjs  # check local playback after building
 npm start         # build the renderer and launch Electron
 npm run dist      # build release/FREEHOLD-Setup-*.exe and FREEHOLD-Portable-*.exe

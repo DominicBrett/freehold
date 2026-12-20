@@ -1,5 +1,8 @@
 // FREEHOLD — application controller (menus, lobby, in-game HUD).
-import { BoardView, coastRadius, colorHex } from '../render/scene.js';
+import { BoardView, coastRadius } from '../render/scene.js';
+import { avatarHTML, esc, resIcon, teamAttrs } from './markup.js';
+import { saveResult } from './history.js';
+import { showRecords } from './records.js';
 import { GEO } from '../game/board.js';
 import {
   RESOURCES, RESOURCE_INFO, TERRAIN, COSTS, PIECE_LIMITS, DEV_INFO, PLAYER_COLORS, handTotal, isVPCard,
@@ -10,6 +13,7 @@ import {
   tradeRatios, playableDev, piecesLeft, publicVP, totalVP, describeSub, canAfford, hasTradePartner, canBuildFreeRoad,
 } from '../game/rules.js';
 import { Directory, HostSession, ClientSession, TURN_TIMERS, DEFAULT_TURN_TIMER } from '../net/session.js';
+import { TutorialSession, lessons, matchesLesson } from '../net/tutorial.js';
 import { icon, crest, hourglass, tilePosition } from '../ui/icons.js';
 import { actionEmblem } from '../ui/commands.js';
 import { portrait, AVATARS, AVATAR_COUNT } from '../ui/avatars.js';
@@ -28,34 +32,23 @@ const turnClock = `<div class="turn-clock" data-clock role="timer" hidden>
 // --------------------------------------------------------------------------
 // helpers
 // --------------------------------------------------------------------------
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 function loadProfile() {
   try {
     const p = JSON.parse(localStorage.getItem('freehold.profile') || 'null');
     if (p && p.name) return p;
   } catch {}
   const names = ['Wanderer', 'Pioneer', 'Settler', 'Voyager', 'Drifter', 'Homesteader'];
-  return {
+  const profile = {
     name: names[Math.floor(Math.random() * names.length)] + ' ' + Math.floor(10 + Math.random() * 90),
     avatar: Math.floor(Math.random() * AVATAR_COUNT),
     color: DEFAULT_COLORS[Math.floor(Math.random() * DEFAULT_COLORS.length)],
   };
+  saveProfile(profile);
+  return profile;
 }
 
 function saveProfile(p) {
   try { localStorage.setItem('freehold.profile', JSON.stringify(p)); } catch {}
-}
-
-function teamAttrs(color, size) {
-  const dimensions = size ? `width:${size}px;height:${size}px;` : '';
-  return `data-team="${esc(color)}" style="${dimensions}--team:${colorHex(color)}"`;
-}
-
-function avatarHTML(avatar, color, size = 48, extraClass = '') {
-  return `<div class="av ${extraClass}" ${teamAttrs(color, size)}>${portrait(avatar)}</div>`;
 }
 
 function toast(text, { big = false, err = false, life = 2.6 } = {}) {
@@ -110,7 +103,6 @@ function confirmModal(title, text, okLabel = 'OK', danger = false) {
   });
 }
 
-const resIcon = (r) => `<span class="goods" role="img" title="${RESOURCE_INFO[r]?.name || 'Development card'}" style="background-position:${tilePosition(r === 'dev' ? 5 : RESOURCES.indexOf(r))}"></span>`;
 const costHTML = (cost, hand) => Object.entries(cost).map(([r, n]) => {
   const paid = hand ? Math.min(n, hand[r] || 0) : n;
   return resIcon(r).repeat(paid) + `<span class="shortfall">${resIcon(r)}</span>`.repeat(n - paid);
@@ -200,7 +192,8 @@ function showTitle() {
         <h1>FREEHOLD</h1>
       </div>
       <nav class="menu">
-        ${[['online','Play online'],['practice','Practice vs bots'],['rules','How to play'],['settings','Settings'],['quit','Quit game']].map(([id,label]) =>
+        ${[['online','Play online'],['practice','Practice vs bots'],['tutorial','Tutorial'],['rules','How to play'],
+          ['stats','Stats'],['history','Match history'],['settings','Settings'],['quit','Quit game']].map(([id,label]) =>
           `<button class="nav-item" data-act="${id}">${icon(id)}${label}${icon('arrow')}</button>`).join('')}
       </nav>
       <button class="profile-chip panel" data-act="profile" title="Edit profile">
@@ -211,7 +204,14 @@ function showTitle() {
     </main>`;
   ui.querySelector('[data-act="online"]').onclick = showOnline;
   ui.querySelector('[data-act="practice"]').onclick = showPracticeSetup;
+  ui.querySelector('[data-act="tutorial"]').onclick = startTutorial;
   ui.querySelector('[data-act="rules"]').onclick = showRules;
+  for (const page of ['stats', 'history']) {
+    ui.querySelector(`[data-act="${page}"]`).onclick = () => {
+      app.screen = 'records';
+      showRecords(ui, page, app.profile, showTitle, showPracticeSetup);
+    };
+  }
   ui.querySelector('[data-act="settings"]').onclick = showSettings;
   ui.querySelector('[data-act="quit"]').onclick = () => window.close();
   ui.querySelector('[data-act="profile"]').onclick = () => showProfileEditor();
@@ -702,6 +702,8 @@ function attachSession(s) {
     showOnline();
   });
   if (s.lobby && !s.lobby.started) showLobby();
+  // On reconnect the host can send the current view alongside the welcome.
+  else if (s.view) onState(s.view);
 }
 
 async function leaveSession(ask = true) {
@@ -715,7 +717,7 @@ async function leaveSession(ask = true) {
   s.leave();
   app.session = null;
   app.view = null;
-  if (s.online === false) showTitle();
+  if (s.online === false || s.view?.phase === 'ended') showTitle();
   else showOnline();
 }
 
@@ -879,6 +881,51 @@ function onChat(msg) {
 // --------------------------------------------------------------------------
 // Game screen
 // --------------------------------------------------------------------------
+function startTutorial() {
+  attachSession(new TutorialSession(app.profile));
+}
+
+function updateCoach() {
+  const s = app.session;
+  const el = ui.querySelector('[data-coach]');
+  if (!el) return;
+  const step = s.lesson;
+  el.hidden = !step;
+  if (!step) return;
+  const index = s.past.length;
+  el.innerHTML = `
+    <header>${icon('tutorial')} Tutorial <span>${index + 1} / ${lessons.length}</span></header>
+    <progress value="${index + 1}" max="${lessons.length}" aria-label="Tutorial progress"></progress>
+    <div aria-live="polite">
+      <h2>${step.title}</h2><p>${step.text}</p>
+      <div class="coach-task">${icon(step.symbol)}<b>${step.task}</b></div>
+    </div>
+    <footer><button data-prev ${index ? '' : 'disabled'}>← Back</button><button data-exit>Exit tutorial</button></footer>`;
+  el.querySelector('[data-prev]').onclick = () => {
+    app.buildMode = null;
+    app.justDrew = null;
+    s.back();
+  };
+  el.querySelector('[data-exit]').onclick = () => leaveSession(false);
+}
+
+// Keep the target attached to the same 3D marker while the camera moves.
+function positionTutorialTarget() {
+  if (!app.session?.tutorial) return;
+  const target = ui.querySelector('[data-target]');
+  const marker = board.mode && board.markerGroup.children[0];
+  if (!target) return;
+  target.hidden = !marker;
+  if (!marker) return;
+  board.camera.updateMatrixWorld();
+  const pos = marker.position.clone().project(board.camera);
+  target.style.left = `${(1 + pos.x) * 50}%`;
+  target.style.top = `${(1 - pos.y) * 50}%`;
+  target.setAttribute('aria-label', app.session.lesson.task);
+}
+board.controls.addEventListener('change', positionTutorialTarget);
+window.addEventListener('resize', positionTutorialTarget);
+
 function showGame() {
   app.screen = 'game';
   board.running = true;
@@ -887,7 +934,8 @@ function showGame() {
   board.setAutoRotate(false);
   board.focusOverview(false);
   ui.innerHTML = `
-    <div class="hud">
+    <div class="hud ${app.session.tutorial ? 'guided' : ''}">
+      ${app.session.tutorial ? '<aside class="panel" data-coach></aside><button data-target hidden></button>' : ''}
       <section class="standings panel" aria-label="Standings">
         <header>${icon('crown')}<span data-goal></span></header>
         <div class="players" data-players></div>
@@ -941,6 +989,12 @@ function showGame() {
       <div class="devhand" data-devhand></div>
       <div class="emote-picker panel hidden" data-emotes id="emotes"></div>
     </div>`;
+  const target = ui.querySelector('[data-target]');
+  if (target) {
+    target.onclick = () => board.mode?.onPick(board.mode.ids[0]);
+    target.onpointermove = e => inspectSite(e, board.mode?.ids[0]);
+    target.onpointerleave = () => ui.querySelector('[data-inspect]')?.classList.add('hidden');
+  }
   const form = ui.querySelector('[data-chat]');
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -994,35 +1048,37 @@ function showGame() {
 }
 
 function showGameMenu() {
+  const guided = app.session.tutorial;
   openModal(`
     <div class="seal">${crest}</div>
-    <h2>Game menu</h2>
-    <p class="muted">${app.session.online ? 'Online match' : 'Practice'} · ${app.view.winPoints} VP to win</p>
+    <h2>${guided ? 'Tutorial' : 'Game menu'}</h2>
+    <p class="muted">${guided ? 'Guided game' : app.session.online === false ? 'Practice' : 'Online match'} · ${app.view.winPoints} VP to win</p>
     <div class="col">
       <button class="btn" data-close>Resume game</button>
       <button class="btn secondary" data-settings>${icon('settings')} Settings</button>
       <button class="btn secondary" data-help>${icon('rules')} How to play</button>
-      <button class="btn secondary" data-leave>${icon('quit')} Leave game</button>
+      <button class="btn secondary" data-leave>${icon('quit')} ${guided ? 'Exit tutorial' : 'Leave game'}</button>
     </div>
-    <p class="muted">Play continues while this menu is open.</p>`, {
+    <p class="muted">${guided ? 'Tutorials don’t count towards your stats.' : 'Play continues while this menu is open.'}</p>`, {
     key: 'game-menu',
     onMount(m, close) {
       m.querySelector('[data-settings]').onclick = showSettings;
       m.querySelector('[data-help]').onclick = showRules;
-      m.querySelector('[data-leave]').onclick = () => { close(); leaveSession(true); };
+      m.querySelector('[data-leave]').onclick = () => { close(); leaveSession(!guided); };
     },
   });
 }
 
 // Expose the yield at a legal building site before committing the move.
-canvas.addEventListener('pointermove', e => {
+canvas.addEventListener('pointermove', e => inspectSite(e, board.hover));
+function inspectSite(e, id) {
   if(app.screen !== 'game') return;
   const tip = ui.querySelector('[data-inspect]');
-  if (board.scenic || e.buttons || board.mode?.kind !== 'vertex' || board.hover == null) {
+  if (board.scenic || e.buttons || board.mode?.kind !== 'vertex' || id == null) {
     tip.classList.add('hidden');
     return;
   }
-  const v=GEO.vertices[board.hover];
+  const v=GEO.vertices[id];
   const port=app.view.board.harbors.find(h=>v.edges.includes(h.edge));
   tip.innerHTML=v.hexes.map(id=>{
     const tile=app.view.board.hexes[id];
@@ -1034,7 +1090,7 @@ canvas.addEventListener('pointermove', e => {
   const scale = hud.offsetWidth / innerWidth;
   tip.style.left = Math.min(e.clientX * scale + 23, hud.offsetWidth - tip.offsetWidth - 10) + 'px';
   tip.style.top = Math.min(e.clientY * scale + 15, hud.offsetHeight - tip.offsetHeight - 10) + 'px';
-});
+}
 canvas.addEventListener('pointerleave',()=>ui.querySelector('[data-inspect]')?.classList.add('hidden'));
 
 // Keep the original wire values so earlier clients can still display reactions.
@@ -1126,6 +1182,10 @@ function showCosts() {
 
 // ----- state handling -------------------------------------------------------
 function onState(view) {
+  if (view.phase === 'ended' && !app.session.tutorial) {
+    try { saveResult(app.session, view); }
+    catch { toast('Couldn’t save this match. Check your local storage.', { err: true, life: 5 }); }
+  }
   const first = !app.view;
   const prev = app.view;
   app.view = view;
@@ -1141,8 +1201,14 @@ function onState(view) {
   board.syncState(view);
   if (isNew && !first) processEvents(view, prev);
   if (first && view.dice) showDice(view.dice, false);
+  if (app.session.tutorial && !isNew) {
+    ui.querySelector('[data-dice]').classList.toggle('hidden', !view.dice);
+    if (view.dice) showDice(view.dice, false);
+  }
+  if (first && view.phase === 'ended') showWinner(view);
   updateHUD();
   updateBoardMode();
+  if (app.session.tutorial) updateCoach();
   checkRequiredModals();
 }
 
@@ -1152,6 +1218,7 @@ function me() {
 
 function processEvents(view, prev) {
   const mine = me();
+  const session = app.session;
   showCounterResult(view, prev, mine);
   // The proposer sees all counters. A rejection changes the reply without a trade event.
   if (prev.trade?.from === mine && view.trade?.id === prev.trade.id &&
@@ -1165,6 +1232,7 @@ function processEvents(view, prev) {
         showDice(e.dice, true);
         const sum = e.dice[0] + e.dice[1];
         setTimeout(() => {
+          if (app.session !== session || (session.tutorial && app.view.seq < view.seq)) return;
           board.highlightRoll(sum);
           if (sum !== 7) board.showProduction(view, sum);
         }, 900);
@@ -1175,6 +1243,7 @@ function processEvents(view, prev) {
         const g = e.gains?.[mine];
         if (g && handTotal(g) > 0) {
           setTimeout(() => {
+            if (app.session !== session) return;
             audio.play('produce');
             bumpCards(g);
           }, e.roll == null ? 200 : 1000);
@@ -1183,8 +1252,9 @@ function processEvents(view, prev) {
       }
       case 'seven':
         setTimeout(() => {
+          if (app.session !== session) return;
           audio.play('seven');
-          toast(`<span class="emoji">🏴‍☠️</span> The Robber strikes!`, { big: true });
+          if (!session.tutorial) toast(`<span class="emoji">🏴‍☠️</span> The Robber strikes!`, { big: true });
         }, 900);
         break;
       case 'build':
@@ -1196,23 +1266,24 @@ function processEvents(view, prev) {
       case 'steal':
         audio.play('steal', view.events.some(event => event.type === 'raider') ? 0.38 : 0);
         if (e.target === mine) toast(`${playerName(view, e.player)} stole ${e.secret ? resIcon(e.secret.resource) : 'a card'} from you!`, { err: true });
-        else if (e.player === mine && e.secret) toast(`You stole ${resIcon(e.secret.resource)} from ${playerName(view, e.target)}`);
+        else if (!session.tutorial && e.player === mine && e.secret) toast(`You stole ${resIcon(e.secret.resource)} from ${playerName(view, e.target)}`);
         break;
       case 'buyDev':
         audio.play('card');
         if (e.player === mine && e.secret) {
           app.justDrew = { type: e.secret.card, at: performance.now() };
-          toast(`You drew <b>${DEV_INFO[e.secret.card].name}</b>`);
+          if (!session.tutorial) toast(`You drew <b>${DEV_INFO[e.secret.card].name}</b>`);
         }
         break;
       case 'playDev':
         audio.play('reveal');
-        showCardReveal(e.card, e.player === mine ? 'You played' : `${playerName(view, e.player)} played`);
+        if (!session.tutorial) showCardReveal(e.card, e.player === mine ? 'You played' : `${playerName(view, e.player)} played`);
         break;
       case 'monopoly':
         if (e.player !== mine) toast(`${playerName(view, e.player)} claimed all ${resIcon(e.resource)} (${e.total})`, { err: true });
         break;
       case 'award':
+        if (session.tutorial) break;
         if (view.phase !== 'ended') audio.play('award', 0.48);
         toast(`${playerName(view, e.player)} ${e.award === 'road' ? 'built the <b>Grand Road</b> 🛤️' : 'now leads the <b>Mightiest Guard</b> 🛡️'}`, { big: true });
         break;
@@ -1234,11 +1305,13 @@ function processEvents(view, prev) {
       case 'turn':
         if (e.player === mine) {
           audio.play('turn');
-          toast('Your turn!', { big: true, life: 1.6 });
+          if (!session.tutorial) toast('Your turn!', { big: true, life: 1.6 });
         }
         break;
       case 'win':
-        setTimeout(() => showWinner(view), 600);
+        setTimeout(() => {
+          if (app.session === session && app.view?.phase === 'ended' && app.view.match?.id === view.match?.id) showWinner(view);
+        }, 600);
         break;
     }
   }
@@ -1473,6 +1546,9 @@ function updateActions() {
   };
   if (app.buildMode && !can[app.buildMode]) app.buildMode = null;
   const btn = (key, label, enabled, k, primary = false) => {
+    const guided = app.session.tutorial;
+    const locked = guided && app.session.lesson?.button !== key;
+    if (locked) enabled = primary = false;
     const cost = COSTS[key];
     const remaining = left[key];
     const stock = remaining == null ? '' : `${remaining} of ${PIECE_LIMITS[key]} pieces left`;
@@ -1482,7 +1558,8 @@ function updateActions() {
     const name = { settlement: 'Settlement', dev: 'Development card', endRB: 'Stop building roads' }[key] || label;
     let reason = '';
     if (!enabled) {
-      if (remaining === 0) reason = 'No pieces left';
+      if (locked) reason = 'Follow the current tutorial step';
+      else if (remaining === 0) reason = 'No pieces left';
       else if (key === 'dev' && !v.devDeckCount) reason = 'The deck is empty';
       else if (v.phase === 'setup') reason = 'Available after setup';
       else if (!myTurn) reason = 'Wait for your turn';
@@ -1518,6 +1595,7 @@ function doAction(a) {
   const v = app.view;
   if (!v) return;
   const s = app.session;
+  if (s.tutorial && a !== s.lesson?.button) return;
   switch (a) {
     case 'roll':
       if (v.current === me() && v.sub === 'roll') s.act({ type: 'roll' });
@@ -1570,6 +1648,10 @@ function updateBoardMode() {
       if (app.buildMode === 'city') mode = { kind: 'vertex', ids: validCitySpots(v, i), ghost: 'city', color, onPick: (id) => { done(); act({ type: 'placeCity', vertex: id }); } };
     }
   }
+  if (mode && app.session.tutorial) {
+    const a = app.session.lesson.action;
+    mode.ids = mode.ids.filter(id => id === (a.vertex ?? a.edge ?? a.hex));
+  }
   const sig = mode ? `${mode.kind}:${mode.ghost}:${mode.ids.join(',')}` : 'none';
   if (sig === app.modeSig) {
     if (board.mode && mode) board.mode.onPick = mode.onPick;
@@ -1577,6 +1659,7 @@ function updateBoardMode() {
   }
   app.modeSig = sig;
   board.setMode(mode);
+  positionTutorialTarget();
 }
 
 function updateHint() {
@@ -1723,8 +1806,31 @@ function updateOffer(review = app.tradeReview) {
 }
 
 // ----- trade modal ------------------------------------------------------------
+function guideTrade(modal, expected, tab, give, get, offer) {
+  const bank = tab === 'bank';
+  const submit = modal.querySelector(bank ? '[data-bank]' : '[data-offer]');
+  const action = bank ? { type: 'bankTrade', give, get } : { type: 'offerTrade', ...offer };
+  const cue = selector => modal.querySelector(selector).classList.add('lesson-cue');
+  if (matchesLesson(expected, action)) return submit.classList.add('lesson-cue');
+  submit.disabled = true;
+  if (expected.type === 'bankTrade') {
+    if (!bank) return cue('[data-tab=bank]');
+    if (give !== expected.give) return cue(`[data-give="${expected.give}"]`);
+    return cue(`[data-get="${expected.get}"]`);
+  }
+  if (bank) return cue('[data-tab=players]');
+  // Highlight a minus button if the player has added an extra card.
+  for (const side of ['give', 'want']) {
+    for (const r of RESOURCES) {
+      const delta = (expected[side][r] || 0) - offer[side][r];
+      if (delta) return cue(`[data-side="${side}"][data-r="${r}"][data-d="${Math.sign(delta)}"]`);
+    }
+  }
+}
+
 function showTrade(incoming = null) {
   const i = me();
+  const lesson = app.session.lesson;
   let tab = incoming ? 'players' : 'bank';
   let give = null, get = null;
   const previous = incoming?.counters[i];
@@ -1811,7 +1917,8 @@ function showTrade(incoming = null) {
             <p class="trade-help ${covered ? 'muted' : 'warning'}">${hint}</p>
             <div class="actions"><button class="btn secondary" data-close>Close</button><button class="btn" data-offer ${valid ? '' : 'disabled'}>${submit}</button></div>`;
         }
-        m.querySelector('[data-body]').innerHTML = body;
+        m.querySelector('[data-body]').innerHTML = (lesson ? `<div class="trade-lesson">${icon('tutorial')}${lesson.task}</div>` : '') + body;
+        if (lesson) guideTrade(m, lesson.action, tab, give, get, offer);
         m.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close));
         m.querySelectorAll('[data-tab]').forEach((t) => (t.onclick = () => { tab = t.dataset.tab; draw(); }));
         m.querySelectorAll('[data-give]:not(.dis)').forEach((b) => (b.onclick = () => { give = b.dataset.give; draw(); }));
@@ -1819,6 +1926,7 @@ function showTrade(incoming = null) {
         m.querySelector('[data-bank]')?.addEventListener('click', (event) => {
           if (!give || !get || give === get || hand[give] < ratios[give] || !v.bank[get]) return;
           event.currentTarget.disabled = true;
+          if (lesson) close();
           app.session.act({ type: 'bankTrade', give, get });
         });
         m.querySelectorAll('[data-good]').forEach((card) => (card.onclick = (event) => {
@@ -1997,6 +2105,27 @@ function showWinner(view) {
   audio.play(view.winner === me() ? 'win' : 'defeat');
   confetti();
   closeKeyedModal('trade');
+  if (app.session.tutorial) {
+    closeAllModals();
+    return openModal(`
+      <div class="tutorial-win">
+        <div class="seal">${icon('crown')}</div>
+        <h2>Tutorial complete</h2>
+        <p>Two settlements, a city and Grand Road earned you <b>6 VP</b>.</p>
+        <dl><div><dt>Settlements</dt><dd>2 × 1 VP</dd></div><div><dt>City</dt><dd>2 VP</dd></div>
+          <div><dt>Grand Road</dt><dd>2 VP</dd></div></dl>
+        <p>In a standard game, aim for 10 VP on your turn. Try playing three Knights for Mightiest Guard, worth 2 VP. Beat the current holder’s count to take either award.</p>
+        <p class="muted">This lesson stays out of your stats and match history.</p>
+        <div class="actions"><button class="btn secondary" data-menu>Main menu</button>
+          <button class="btn" data-practice>Practice vs bots ${icon('arrow')}</button></div>
+      </div>`, {
+      key: 'tutorial-win', dismissable: false,
+      onMount(m) {
+        m.querySelector('[data-menu]').onclick = () => leaveSession(false);
+        m.querySelector('[data-practice]').onclick = () => { leaveSession(false); showPracticeSetup(); };
+      },
+    });
+  }
   const w = view.players[view.winner];
   const rows = view.players.map((p, i) => ({ p, i, vp: totalVP(view, i) })).sort((a, b) => b.vp - a.vp);
   const s = app.session;
@@ -2106,6 +2235,7 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') e.target.blur();
     return;
   }
+  if (app.screen === 'records' && e.key === 'Escape' && !e.repeat) return showTitle();
   if (app.screen !== 'game' || !app.view) return;
   const k = e.key.toLowerCase();
   if (!modalRoot.children.length && k === 'h') return ui.querySelector('[data-hide]').click();
@@ -2134,7 +2264,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === '2') ui.querySelector('[data-a=settlement]')?.click();
   else if (k === '3') ui.querySelector('[data-a=city]')?.click();
   else if (k === '4') ui.querySelector('[data-a=dev]')?.click();
-  else if (k === 'enter') {
+  else if (k === 'enter' && !app.session.tutorial) {
     if (e.target.closest('button')) return;
     showJournal('chat');
     e.preventDefault();

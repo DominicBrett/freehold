@@ -4,6 +4,7 @@ import { createGame, applyAction, redactFor, RuleError } from '../game/rules.js'
 import { botAction } from '../game/bot.js';
 import { banterFor } from '../game/banter.js';
 import { generateMap } from '../game/board.js';
+import { startMatch, countEvents } from '../game/matches.js';
 import { DEFAULT_COLORS, PLAYER_COLORS, botLevel } from '../game/constants.js';
 import { AVATAR_COUNT } from '../ui/avatars.js';
 
@@ -141,7 +142,7 @@ function action(room, name) {
 // ---------------------------------------------------------------------------
 // Base session (shared by host/local and client)
 // ---------------------------------------------------------------------------
-class BaseSession extends Emitter {
+export class BaseSession extends Emitter {
   constructor() {
     super();
     this.lobby = null; // {id,name,locked,max,seed,seats:[...],started}
@@ -386,6 +387,8 @@ export class HostSession extends BaseSession {
       rng: rngSecure,
       winPoints: this.lobby.winPoints,
     });
+    this.match = startMatch(randomId(16), this.state);
+    this.startedAt = this.now();
     this.systemChat('The game has begun!');
     this.broadcastLobby();
     this.broadcastState();
@@ -400,6 +403,8 @@ export class HostSession extends BaseSession {
     if (!this.state) throw new RuleError('The game has not started');
     const prev = this.state;
     this.state = applyAction(this.state, seat, action, rngSecure);
+    countEvents(this.match, this.state);
+    if (this.state.phase === 'ended') this.match.duration = Math.max(0, this.now() - this.startedAt);
     this.broadcastState();
     this.queueBanter(prev, this.state);
   }
@@ -457,10 +462,14 @@ export class HostSession extends BaseSession {
     const step = this.updateClock();
     // Peers' clocks disagree, so send the time left rather than a deadline.
     const timer = step ? { remaining: Math.max(0, step.deadline - this.now()), total: this.lobby.turnTimer * 1000, seats: step.seats } : null;
-    this.lobby.seats.forEach((s, i) => {
-      if (s.kind === 'human' && s.peerId && s.peerId !== 'self') this.net?.state[0]({ ...redactFor(this.state, i), timer }, s.peerId);
+    const viewFor = i => ({
+      ...redactFor(this.state, i), timer,
+      ...(this.state.phase === 'ended' && { match: this.match }),
     });
-    this.view = { ...redactFor(this.state, this.mySeat), timer };
+    this.lobby.seats.forEach((s, i) => {
+      if (s.kind === 'human' && s.peerId && s.peerId !== 'self') this.net?.state[0](viewFor(i), s.peerId);
+    });
+    this.view = viewFor(this.mySeat);
     this.emit('state', this.view);
     this.scheduleTimer(step);
     this.scheduleBots();
