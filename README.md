@@ -64,7 +64,7 @@ In an online lobby, the host can add a bot and choose its level beside its name.
 - **Bots** can fill seats, or you can practice offline against 1–3 bots. They take an unused blue, red, orange or black set of pieces. You can choose your own colour in your profile.
 - **Maps** are randomized from the standard 19-tile set. 6s and 8s are never adjacent, and there are 9 harbors (four 3:1 and five 2:1).
 - **Players** each get a unique portrait (16 to choose from) and colour, plus emotes and chat.
-- **Audio:** procedurally generated folk music and sound effects. Master, music and effects each have a volume slider and an on/off toggle, and the HUD has a quick mute button.
+- **Audio.** Twelve orchestral pieces by [Scott Buckley](https://www.scottbuckley.com.au/) play offline and crossfade over the island. See the current title or skip ahead in **Settings → Audio**. The master, music and effects sliders control the mix. Music and effects have separate switches, and the HUD has a quick mute button. [Track list, credits and licences](src/audio/assets/CREDITS.md).
 - **Terrain and weather.** Wind moves through fields of grain, pines and broadleaf trees. Worn tracks connect the meadows, clay terraces, snowy ridges and half-buried ruins. Waves break along rocky beaches and sunlight ripples across the shallows.
 - **Wildlife.** Sheep choose fresh grazing spots and scatter when a bear hunts from a neighbouring forest. The bones fade before a new sheep joins the flock. Once any player reaches 7 public victory points, two lambs join each wool pasture. Wildlife has no effect on production or scoring.
 - **Road traffic.** Horse-drawn wagons and cattle herders appear as soon as a continuous road connects two settlements or cities. They pass through intermediate towns and skip dead ends. The kerbs and two inset rows of paving show who owns each stretch. Roads of different colors can form one route. To require city upgrades at both ends, choose **Settings → Road traffic → Upgraded cities only**.
@@ -78,6 +78,7 @@ These animations run locally and leave resources, turn timing and scoring unchan
 npm install
 npm test          # wildlife, routes, rules, harness and every tests/scenarios/**/*.json
 npm run build && npx --no-install electron tests/trading-ui.cjs  # offscreen Windows UI checks
+npx --no-install electron tests/audio-ui.cjs  # check local playback after building
 npm start         # build the renderer and launch Electron
 npm run dist      # build release/FREEHOLD-Setup-*.exe and FREEHOLD-Portable-*.exe
 ```
@@ -109,7 +110,7 @@ npm run harness -- sim --games 100    # bot-only games and statistics
 | `src/net/session.js` | Lobby directory, host-authoritative host and client sessions |
 | `src/render/` | Three.js terrain, pieces, wildlife, road traffic and shipping |
 | `src/renderer/` | HTML, CSS and the app controller (menus, lobby, HUD) |
-| `src/audio/audio.js` | Procedural music and sound effects |
+| `src/audio/` | Soundtrack player, effects mixer, local recordings and credits |
 | `src/ui/` | Portraits, development cards and interface icons |
 | `src/renderer/art/` | Local artwork, terrain textures and generation prompts |
 | `src/main/main.cjs` | Electron main process |

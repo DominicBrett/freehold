@@ -635,6 +635,11 @@ select.bot-level:hover { border-color: var(--gold); }
 [data-key=settings] .muted { font-size: 13px; }
 .slider-row { display: grid; grid-template-columns: 135px 1fr 34px 42px; align-items: center; gap: 16px; margin: 9px 0; font-size: 14px; }
 .slider-row [data-val] { text-align: right; font-variant-numeric: tabular-nums; }
+.soundtrack { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 0; padding-left: 12px; border-left: 2px solid var(--gold2); }
+.soundtrack strong { display: block; margin-bottom: 3px; font: 18px var(--serif); color: var(--gold); }
+.soundtrack a { color: inherit; text-underline-offset: 2px; }
+.soundtrack a:hover { color: var(--text); }
+.soundtrack .glyph { width: 16px; height: 16px; }
 input[type=range], input[type=radio] { width: 100%; cursor: var(--choose); accent-color: var(--gold); margin: 0; }
 input[type=radio] { width: auto; }
 .display-row { display: flex; width: 100%; align-items: center; padding: 3px 0 12px; gap: 10px; font-size: 14px; }

@@ -1,5 +1,5 @@
 // FREEHOLD — application controller (menus, lobby, in-game HUD).
-import { BoardView, colorHex } from '../render/scene.js';
+import { BoardView, coastRadius, colorHex } from '../render/scene.js';
 import { GEO } from '../game/board.js';
 import {
   RESOURCES, RESOURCE_INFO, TERRAIN, COSTS, PIECE_LIMITS, DEV_INFO, PLAYER_COLORS, handTotal, isVPCard,
@@ -85,7 +85,7 @@ function openModal(html, { onMount, dismissable = true, cls = 'parchment', wide 
   modalRoot.appendChild(wrap);
   if (timed) renderClock();
 
-  wrap.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { audio.play('click'); close(); }));
+  wrap.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
   onMount && onMount(wrap.querySelector('.modal'), close);
   return close;
 }
@@ -146,6 +146,15 @@ board.setAutoRotate(true);
 app.board = board;
 app.audio = audio;
 
+// Listen at the camera's focus. Surf reaches the ports and falls away inland.
+board.controls.addEventListener('change', () => {
+  if (app.screen !== 'game') return;
+  const { x, z } = board.controls.target;
+  const inland = coastRadius(Math.atan2(z, x)) - Math.hypot(x, z);
+  const proximity = Math.max(0, Math.min(1, 1 - inland / 2.2));
+  audio.setShore(proximity * Math.min(1, 6 / board.controls.getDistance()));
+});
+
 // Start music on first interaction (and immediately in Electron)
 const kickAudio = () => {
   audio.ensure();
@@ -160,7 +169,7 @@ setTimeout(() => { try { audio.ensure(); if (audio.ctx?.state === 'running') aud
 // global UI sounds
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button, .abtn, .lobby-item, .opt, .sw, .rp.click, .steal-opt, .devcard, .tab, .t');
-  if (b && !b.disabled && !b.dataset.nosound) audio.play('click');
+  if (b && !b.disabled && !b.hasAttribute('data-nosound')) audio.play('click');
 });
 
 function playerName(view, p) {
@@ -177,6 +186,7 @@ function formatLog(view, msg) {
 // --------------------------------------------------------------------------
 function showTitle() {
   app.screen = 'title';
+  audio.setShore(0);
   board.running = false;
   closeAllModals();
   board.clearPieces();
@@ -249,6 +259,15 @@ function showProfileEditor({ takenAvatars = [], takenColors = [], onSave } = {})
 // --------------------------------------------------------------------------
 // Settings
 // --------------------------------------------------------------------------
+function refreshTrack() {
+  const title = $('[data-track]');
+  if (!title) return;
+  const playing = audio.settings.musicOn && audio.soundtrack?.title;
+  title.textContent = playing || (audio.settings.musicOn ? 'Soundtrack' : 'Music off');
+  $('[data-next-track]').disabled = !playing;
+}
+audio.onTrackChange = refreshTrack;
+
 function showSettings() {
   const s = audio.settings;
   const quality = localStorage.getItem('freehold.quality') || 'high';
@@ -262,6 +281,12 @@ function showSettings() {
         <div data-val="${k}">${Math.round(s[k] * 100)}</div>
         ${k === 'master' ? '<div></div>' : `<button class="toggle ${s[k + 'On'] ? 'on' : ''}" data-tog="${k}On" aria-label="${k === 'sfx' ? 'Sound effects' : 'Music'}" aria-pressed="${!!s[k + 'On']}"></button>`}
       </div>`).join('')}
+    <div class="soundtrack">
+      <div><strong data-track aria-live="polite"></strong>
+        <div class="muted">Music by <a href="https://www.scottbuckley.com.au/library/" target="_blank" rel="noopener">Scott Buckley</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+      </div>
+      <button class="btn secondary small" data-next-track>Next track ${icon('end')}</button>
+    </div>
     <h3 id="display-settings">Display</h3>
     <button class="display-row" data-fs>${icon('focus')} Fullscreen <kbd>F11</kbd><span class="toggle"></span></button>
     <div class="quality-options" role="radiogroup" aria-labelledby="display-settings">
@@ -277,6 +302,8 @@ function showSettings() {
     <div class="actions"><button class="btn" data-close>Done</button></div>`, {
     key: 'settings',
     onMount: (m) => {
+      refreshTrack();
+      m.querySelector('[data-next-track]').onclick = () => audio.soundtrack.next();
       m.querySelectorAll('[data-vol]').forEach((inp) => {
         inp.oninput = () => {
           const k = inp.dataset.vol;
@@ -491,6 +518,7 @@ function ensureDirectory() {
 
 function showOnline() {
   app.screen = 'online';
+  audio.setShore(0);
   board.running = false;
   board.setMode(null);
   app.modeSig = null;
@@ -696,6 +724,7 @@ async function leaveSession(ask = true) {
 // --------------------------------------------------------------------------
 function showLobby() {
   app.screen = 'lobby';
+  audio.setShore(0);
   board.running = true;
   app.modeSig = null;
   closeAllModals();
@@ -1124,6 +1153,11 @@ function me() {
 function processEvents(view, prev) {
   const mine = me();
   showCounterResult(view, prev, mine);
+  // The proposer sees all counters. A rejection changes the reply without a trade event.
+  if (prev.trade?.from === mine && view.trade?.id === prev.trade.id &&
+      Object.keys(prev.trade.counters || {}).some(seat => view.trade.responses[seat] === 'rejected')) {
+    audio.play('reject');
+  }
   for (const e of view.events || []) {
     switch (e.type) {
       case 'roll': {
@@ -1160,7 +1194,7 @@ function processEvents(view, prev) {
         audio.play('robber');
         break;
       case 'steal':
-        audio.play('steal');
+        audio.play('steal', view.events.some(event => event.type === 'raider') ? 0.38 : 0);
         if (e.target === mine) toast(`${playerName(view, e.player)} stole ${e.secret ? resIcon(e.secret.resource) : 'a card'} from you!`, { err: true });
         else if (e.player === mine && e.secret) toast(`You stole ${resIcon(e.secret.resource)} from ${playerName(view, e.target)}`);
         break;
@@ -1172,24 +1206,24 @@ function processEvents(view, prev) {
         }
         break;
       case 'playDev':
-        audio.play('card');
+        audio.play('reveal');
         showCardReveal(e.card, e.player === mine ? 'You played' : `${playerName(view, e.player)} played`);
         break;
       case 'monopoly':
         if (e.player !== mine) toast(`${playerName(view, e.player)} claimed all ${resIcon(e.resource)} (${e.total})`, { err: true });
         break;
       case 'award':
-        audio.play('award');
+        if (view.phase !== 'ended') audio.play('award', 0.48);
         toast(`${playerName(view, e.player)} ${e.award === 'road' ? 'built the <b>Grand Road</b> 🛤️' : 'now leads the <b>Mightiest Guard</b> 🛡️'}`, { big: true });
         break;
       case 'trade':
-        audio.play('trade');
+        if (e.player === mine || e.with === mine) audio.play('trade');
         break;
       case 'offer':
-        if (e.player !== mine && view.trade) audio.play('chat');
+        if (e.player !== mine && view.trade) audio.play('offer');
         break;
       case 'tradeResponse':
-        if (e.counter && view.trade?.from === mine) audio.play('trade');
+        if (e.counter && view.trade?.from === mine) audio.play('offer');
         break;
       case 'offerWithdrawn':
         if (e.player !== mine && prev.trade && !prev.trade.counters?.[mine]) toast(`${playerName(view, e.player)} withdrew their trade offer`);
@@ -1578,6 +1612,7 @@ function showCounterResult(view, prev, mine) {
   const trade = view.events.find(e => e.type === 'trade' && e.with != null);
   const accepted = trade?.with === mine;
   const expired = (view.trade && !same) || view.current !== old.from || view.events.some(e => e.type === 'offerWithdrawn');
+  if (!accepted && !expired) audio.play('reject');
   const title = accepted ? 'Counteroffer accepted' : expired ? 'Offer closed' : 'Counteroffer declined';
   const name = playerName(view, old.from);
   const detail = accepted ? `${name} traded with you.`
@@ -1651,8 +1686,8 @@ function updateOffer(review = app.tradeReview) {
       <div class="resp-list">${replies}</div>
       <div class="offer-actions">
         <button class="btn secondary small" data-cancel>Cancel offer</button>
-        ${counter ? '<button class="btn danger small" data-reject>Reject counter</button>' : ''}
-        ${selected != null ? `<button class="btn good small" data-with="${selected}" ${canPay && v.sub === 'main' ? '' : 'disabled'}>${!canPay ? 'Short on cards' : v.sub === 'main' ? 'Confirm trade' : 'Finish action first'}</button>`
+        ${counter ? '<button class="btn danger small" data-reject data-nosound>Reject counter</button>' : ''}
+        ${selected != null ? `<button class="btn good small" data-with="${selected}" data-nosound ${canPay && v.sub === 'main' ? '' : 'disabled'}>${!canPay ? 'Short on cards' : v.sub === 'main' ? 'Confirm trade' : 'Finish action first'}</button>`
           : '<span class="muted">Select a reply to review it</span>'}
       </div></div>`;
     el.querySelectorAll('[data-review]').forEach((button) => {
@@ -1955,7 +1990,7 @@ function onEmote(msg) {
 
 // ----- winner ----------------------------------------------------------------------
 function showWinner(view) {
-  audio.play('win');
+  audio.play(view.winner === me() ? 'win' : 'defeat');
   confetti();
   closeKeyedModal('trade');
   const w = view.players[view.winner];

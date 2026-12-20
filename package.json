@@ -37,6 +37,7 @@
       "dist/styles.css",
       "dist/art/*.png",
       "dist/art/*.svg",
+      "dist/audio/**/*",
       "src/main/**/*",
       "build/icon.png",
       "package.json"

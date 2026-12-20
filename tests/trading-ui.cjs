@@ -222,10 +222,17 @@ app.whenReady().then(async () => {
   `);
   await shot('review');
   await run(`
+    const cues = window.tradeCues = [];
+    const play = a.audio.play.bind(a.audio);
+    a.audio.play = (name, ...args) => {
+      if (['offer', 'trade', 'reject'].includes(name)) cues.push(name);
+      return play(name, ...args);
+    };
     s.apply(1, { type: 'counterTrade', id: g.trade.id, give: { wool: 1 }, want: { timber: 3 } });
     check(!q('[data-with]'), 'changed terms need another review');
     click('[data-review="1"]');
     click('[data-with="1"]');
+    check(cues.splice(0).join() === 'offer,trade', 'counter and confirmed trade have distinct cues');
     check(!s.state.trade && s.state.players[1].hand.timber === 3 && s.state.players[0].hand.wool === 1, 'confirm');
     s.act({ type: 'offerTrade', give: { timber: 1 }, want: { ore: 1 } });
     s.mySeat = 2;
@@ -234,6 +241,7 @@ app.whenReady().then(async () => {
     s.act({ type: 'counterTrade', id, give: { ore: 1 }, want: { clay: 1 } });
     s.apply(0, { type: 'rejectCounter', id, with: 2, counterId: s.state.trade.counters[2].id });
     s.emit('state', { ...s.view, timer: { seats: [0], remaining: 90000, total: 120000 } });
+    check(cues.splice(0).join() === 'reject', 'the rejected player hears one refusal, including after a timer update');
     check(q('[data-clock]:not(.mine) b').textContent === '1:30', 'other player countdown');
     check(q('.counter-declined') && q('.counter-result').textContent.includes('declined'), 'explicit rejection');
     check(q('[data-status]').getBoundingClientRect().bottom < q('.counter-result').getBoundingClientRect().top, 'notice clears clock');
@@ -245,6 +253,7 @@ app.whenReady().then(async () => {
     s.act({ type: 'counterTrade', id: g.trade.id, give: { ore: 1 }, want: { clay: 1 } });
     click('[data-counter]');
     s.apply(0, { type: 'cancelTrade' });
+    check(window.tradeCues.splice(0).join() === 'reject', 'closing an outstanding counter sounds declined');
     check(!q('[data-key=trade]') && !q('.offer-box') && !q('.toast.err'), 'close stale editor');
     check(q('.counter-result').textContent.includes('declined'), 'rejection survives the offer closing');
     check(q('[data-log]').textContent.includes('counteroffer'), 'persistent activity history');
@@ -254,6 +263,18 @@ app.whenReady().then(async () => {
     s.apply(0, { type: 'offerTrade', give: { timber: 1, grain: 1, clay: 1, wool: 1 }, want: { ore: 2 } });
     check(q('.receive .offer-goods').scrollWidth <= q('.receive .offer-goods').clientWidth, 'multiple goods fit');
     s.apply(0, { type: 'cancelTrade' });
+    const cues = window.tradeCues;
+    cues.length = 0;
+    s.apply(0, { type: 'offerTrade', give: { timber: 1 }, want: { ore: 1 } });
+    const id = s.state.trade.id;
+    s.act({ type: 'counterTrade', id, give: { ore: 1 }, want: { clay: 1 } });
+    s.apply(3, { type: 'respondTrade', id, accept: true });
+    s.apply(0, { type: 'confirmTrade', id, with: 3 });
+    check(cues.splice(0).join() === 'offer,reject', 'no success cue when a rival gets the deal');
+    s.apply(0, { type: 'offerTrade', give: { grain: 1 }, want: { ore: 1 } });
+    s.act({ type: 'counterTrade', id: s.state.trade.id, give: { ore: 1 }, want: { clay: 1 } });
+    s.apply(0, { type: 'confirmTrade', id: s.state.trade.id, with: 2, counterId: s.state.trade.counters[2].id });
+    check(cues.splice(0).join() === 'offer,trade', 'accepted counter plays success once for the countering player');
   `);
   await run(`
     s.mySeat = 0;
