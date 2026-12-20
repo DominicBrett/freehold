@@ -55,6 +55,7 @@ function toast(text, { big = false, err = false, life = 2.6 } = {}) {
   el.innerHTML = text;
   $('#toasts').appendChild(el);
   setTimeout(() => el.remove(), (life + 0.5) * 1000);
+  return el;
 }
 
 function openModal(html, { onMount, dismissable = true, cls = 'parchment', wide = false, key = null } = {}) {
@@ -777,10 +778,13 @@ function showGame() {
   ui.querySelector('[data-settings]').onclick = showSettings;
   ui.querySelector('[data-focus]').onclick = () => board.focusOverview();
   ui.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => board.zoom(Number(b.dataset.zoom)));
+  let scenicHint;
   ui.querySelector('[data-hide]').onclick = () => {
     const scenic = ui.querySelector('.hud').classList.toggle('scenic');
     board.setScenic(scenic);
-    if (scenic) toast('Press H to return to the game');
+    scenicHint?.remove();
+    if (scenic) scenicHint = toast('Press H to return to the game');
+    else updateHand();
   };
   ui.querySelector('[data-mute]').onclick = (e) => {
     const on = audio.settings.musicOn || audio.settings.sfxOn;

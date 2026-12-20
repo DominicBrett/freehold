@@ -32,6 +32,10 @@ To uninstall, open **Settings → Apps** in Windows, find **FREEHOLD** and click
 
 ### Exploring the island
 
+- FREEHOLD starts in fullscreen. Use **F11** or the **Fullscreen** switch in Settings to play in a window.
+- **Esc** cancels a placement, closes a dialog, or opens the game menu. The match continues while the menu is open.
+- The gold tabs on Road, Settle and City show how many pieces you have left. The small keys on the left are shortcuts. Hover over an action for its cost and any missing resources.
+- Hover over a resource to see your hand, the bank supply and your best exchange rate. Collapse Activity and Chat with the arrow, or press **Enter** to open chat.
 - **W A S D** or the arrow keys move the camera around the island. Drag with the left mouse button to rotate, drag with the right to pan, and scroll to zoom. **Home** returns to the overview.
 - Press **H** or select the eye button for a scenic view without the HUD or tile labels. Press **H** again or **Esc** to return. The HUD also returns when your turn begins.
 - Hover over a marked settlement site to preview the neighboring resources, production numbers and harbor rate.

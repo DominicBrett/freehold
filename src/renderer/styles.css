@@ -385,7 +385,12 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; }
   transition: transform 0.18s cubic-bezier(.2,.9,.3,1.2), filter 0.18s;
 }
 .devcard.in-hand:not(:hover,:focus-visible) .dc-text { visibility: hidden; }
-.devcard.in-hand:not(:hover,:focus-visible) .dc-name { top: 4.4em; font-size: 1.83em; padding: 1.1em .15em 1em; }
+.devcard.in-hand:not(:hover,:focus-visible) .dc-name {
+  inset: 4.5em 0 0; font-size: 1.75em; padding: 1.1em .15em 1em;
+  background: linear-gradient(transparent, #0d242d 1.6em);
+}
+/* Keep the card raised if the pointer entered along the bottom of the screen. */
+.devcard.in-hand:hover::after { content: ''; position: absolute; inset: 100% 0 -32px; }
 .devcard.in-hand:is(:hover,:focus-visible) {
   z-index: 100;
   transform: translateX(calc(-50% + var(--x))) translateY(-72px) rotate(0deg) scale(1.08);
