@@ -57,14 +57,14 @@ const BAD_HANDS = [{ gold: 1 }, { timber: -1 }, { timber: 1.5 }, { timber: '1' }
 export function corrupt(action, pick) {
   const choose = (arr) => arr[Math.floor(pick() * arr.length)];
   const a = { ...action };
-  const idFields = ['vertex', 'edge', 'hex', 'target', 'id'].filter((k) => k in a);
+  const idFields = ['vertex', 'edge', 'hex', 'target', 'id', 'counterId', 'with'].filter((k) => k in a);
   const roll = pick();
   if (roll < 0.25) return { ...a, type: choose(BAD_TYPES) };
   if (idFields.length && roll < 0.75) {
     a[choose(idFields)] = choose(BAD_IDS);
     return a;
   }
-  if (a.type === 'discard' || a.type === 'offerTrade') {
+  if (a.type === 'discard' || a.type === 'offerTrade' || a.type === 'counterTrade') {
     const k = a.type === 'discard' ? 'resources' : choose(['give', 'want']);
     a[k] = choose(BAD_HANDS);
     return a;

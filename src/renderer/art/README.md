@@ -36,3 +36,12 @@ ROW TWO: cluster of silvery blue metallic iron ore rocks | rolled ivory parchmen
 ROW THREE: curving cobble road through hills | a cornucopia of harvested fruit and vegetables | golden balance scales with coins | stone university with domed tower.
 ROW FOUR: colorful medieval market street with red awnings | interior of a throne hall with blue banners | little stone chapel with a spire in bright sunlight | open ancient book in a library lit by candlelight.
 All sixteen square cells exactly the same size. Absolutely no text, no numerals, no labels, no frames, no gaps, no cartoon or polygonal shapes.
+
+## emotes.png
+
+Use case: stylized-concept. SQUARE sprite atlas for FREEHOLD, an original Renaissance island trading game. A single edge-to-edge painting sheet of EXACTLY FOUR COLUMNS BY FOUR ROWS of 16 different humorous reaction portraits, perfectly aligned equal square cells, touching with straight cuts. A lovable white wool sheep with brown ears, rosy pink nose and expressive dark eyebrows is the recurring mascot. Bold playful caricature, painterly gouache, rich golden rim light, vivid colors against dark teal, dramatic acting like a silent comedy. Each portrait fills its entire cell with one big centered close-up face, simple distinct readable expression and large prop, legible at 64px.
+ROW 1 left to right: happy white sheep waving a raised hoof in greeting | delighted sheep with huge beaming smile and closed eyes | sheep laughing hysterically with tears flying | wide-eyed sheep with jaw dropped in shock.
+ROW 2: crying sheep with great rivers of tears | angry red-faced ram with steam puffing from ears | a cheerful bearded medieval woodcutter giving a big thumbs up | a delighted queen clapping with both hands.
+ROW 3: grinning sheep merchant in feather cap holding up a gold coin | suspicious sheep with one eyebrow raised and hoof to chin | sly raccoon thief in dark hood hugging a stolen sheaf of wheat | desperate sheep clasping hooves together pleading with giant wet eyes.
+ROW 4: triumphant crowned sheep with golden trophy | delighted sheep with starry eyes and sparkling stars | mortified sheep facepalming with one hoof | impatient sheep holding up a large hourglass.
+Exactly sixteen, all with richly painted dark teal backdrops. No text or letters, no numbers, no symbols, no watermarks, no borders, no frames, no gaps, no margins.

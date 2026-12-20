@@ -1,0 +1,15 @@
+{
+  "name": "Bots can propose an alternative and take a useful counteroffer",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "hands": { "0": { "timber": 3 }, "1": { "ore": 3 } },
+    "play": { "current": 0, "sub": "main", "turn": 3 }
+  },
+  "steps": [
+    { "act": { "type": "offerTrade", "give": { "timber": 1 }, "want": { "clay": 1 } } },
+    { "bots": { "seats": [1], "until": { "trade.responses.1": "counter" }, "maxSteps": 1 } },
+    { "expect": { "trade.counters.1.give.ore": 1, "trade.counters.1.want.timber": 1 } },
+    { "bots": { "seats": [0], "until": { "trade": null }, "maxSteps": 1 } },
+    { "expect": { "players.0.hand": { "timber": 2, "ore": 1 }, "players.1.hand": { "timber": 1, "ore": 2 } } }
+  ]
+}

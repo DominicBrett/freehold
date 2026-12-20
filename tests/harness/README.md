@@ -144,8 +144,15 @@ placeSettlement {vertex}   placeRoad {edge}   placeCity {vertex}   roll   endTur
 buyDev   playDev {card, resource? (monopoly), resources? [r, r] (yearOfPlenty)}
 moveRaider {hex}   steal {target}   discard {resources}   endRoadBuilding
 bankTrade {give, get}   offerTrade {give, want}   respondTrade {id, accept}
-confirmTrade {id, with}   cancelTrade
+counterTrade {id, give, want}   rejectCounter {id, with, counterId}
+confirmTrade {id, with, counterId?}   cancelTrade
 ```
+
+Use the original offer's `id` for each response. The player making a counteroffer
+supplies `give` from their own hand and requests `want` from the active player.
+To confirm or reject it, pass their seat as `with` and the current
+`trade.counters[seat].id` as `counterId`. Omit `counterId` to confirm an
+acceptance of the original terms.
 
 ### Expect paths and matchers
 

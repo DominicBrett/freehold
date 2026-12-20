@@ -207,7 +207,13 @@ export function botAction(state, p, memo = {}) {
 
   // Respond to trade offers aimed at everyone
   if (state.trade && state.trade.from !== p && state.trade.responses[p] == null) {
-    return { type: 'respondTrade', id: state.trade.id, accept: evaluateOffer(state, p, state.trade) };
+    const t = state.trade;
+    const accept = evaluateOffer(state, p, t);
+    if (!accept) {
+      const counter = counterOffer(state, p, t);
+      if (counter) return counter;
+    }
+    return { type: 'respondTrade', id: t.id, accept };
   }
 
   if (state.current !== p) return null;
@@ -265,12 +271,17 @@ function mainAction(state, p, memo) {
     const t = state.trade;
     // Hands may have changed since the offer (e.g. a human bank-traded and then dropped out).
     if (!afford(hand, t.give)) return { type: 'cancelTrade' };
+    // Give humans time to edit the deal even if another bot answers first.
+    const waiting = Object.keys(t.responses).length < state.players.length - 1;
+    if (waiting && memo.offerTime != null && (memo.now || Date.now)() - memo.offerTime < 20000) return null;
     const acc = Object.entries(t.responses).find(([o, r]) => r === 'accept' && afford(state.players[o].hand, t.want));
     if (acc) return { type: 'confirmTrade', id: t.id, with: Number(acc[0]) };
-    if (Object.values(t.responses).includes('accept')) return { type: 'cancelTrade' };
-    const others = state.players.length - 1;
-    const answered = Object.keys(state.trade.responses).length;
-    if (answered < others && (memo.now || Date.now)() - (memo.offerTime || 0) < 9000) return null; // wait for humans
+    for (const [seat, counter] of Object.entries(t.counters)) {
+      const from = Number(seat);
+      if (evaluateOffer(state, p, { ...counter, from })) {
+        return { type: 'confirmTrade', id: t.id, with: from, counterId: counter.id };
+      }
+    }
     return { type: 'cancelTrade' };
   }
 
@@ -376,10 +387,23 @@ function simpleOffer(state, p, target) {
   return { type: 'offerTrade', give: g, want: w };
 }
 
+// Ask for one of the proposed goods in exchange for a spare of our own.
+function counterOffer(state, p, t) {
+  const hand = state.players[p].hand;
+  const ask = bestBy(RESOURCES.filter((r) => t.give[r]), (r) => -hand[r]);
+  const spare = bestBy(RESOURCES.filter((r) => !t.give[r] && hand[r] >= 2),
+    (r) => hand[r] + (t.want[r] ? 2 : 0));
+  if (!spare || !ask) return null;
+  const give = { ...emptyHand(), [spare]: 1 };
+  const want = { ...emptyHand(), [ask]: 1 };
+  if (!evaluateOffer(state, p, { from: t.from, give: want, want: give })) return null;
+  return { type: 'counterTrade', id: t.id, give, want };
+}
+
 function evaluateOffer(state, p, t) {
   const hand = state.players[p].hand;
   for (const r of RESOURCES) if (hand[r] < t.want[r]) return false;
-  if (totalVP(state, t.from) >= state.winPoints - 2) return false;
+  if (publicVP(state, t.from) >= state.winPoints - 2) return false;
   // value what we'd receive vs. give, based on scarcity in our hand
   const prod = production(state, p);
   const val = (r) => 1 + 2 / (1 + hand[r]) + (prod[r] === 0 ? 0.6 : 0);

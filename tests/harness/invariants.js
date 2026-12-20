@@ -96,6 +96,11 @@ export function findViolations(s) {
     if (!covers(s.players[t.from].hand, t.give)) bad(`open trade: offerer ${t.from} no longer holds the offered cards`);
     for (const [o, r] of Object.entries(t.responses)) {
       if (r === 'accept' && !covers(s.players[o].hand, t.want)) bad(`open trade: player ${o} accepted but cannot pay`);
+      if ((r === 'counter') !== !!t.counters[o]) bad(`counteroffer mismatch for player ${o}`);
+    }
+    for (const [o, counter] of Object.entries(t.counters)) {
+      if (t.responses[o] !== 'counter' || Number(o) === t.from) bad(`invalid counteroffer from ${o}`);
+      if (!covers(s.players[o].hand, counter.give)) bad(`counteroffer: player ${o} cannot pay`);
     }
   }
   if (s.phase === 'ended') {
@@ -137,6 +142,9 @@ export function findLeaks(full, viewer) {
   const out = [];
   if (v.devDeck.length) out.push('dev deck contents visible');
   if (full.phase === 'ended') return out;
+  if (v.trade && viewer !== v.trade.from && Object.keys(v.trade.counters).some((o) => Number(o) !== viewer)) {
+    out.push(`private counteroffer visible to ${viewer}`);
+  }
   v.players.forEach((p, i) => {
     if (i === viewer) return;
     if (p.hand != null) out.push(`player ${i} hand visible to ${viewer}`);

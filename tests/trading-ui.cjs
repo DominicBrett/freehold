@@ -1,0 +1,182 @@
+// Run after npm run build with electron tests/trading-ui.cjs.
+// Exercise the real renderer and synchronous host. Switch the local view
+// between seats so each player clicks the controls in their own redacted view.
+const { app, BrowserWindow } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+
+const root = path.resolve(__dirname, '..');
+const scratch = path.join(root, '.scratch');
+app.setPath('userData', path.join(scratch, 'trading-ui-profile'));
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+setTimeout(() => app.exit(2), 60000);
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({
+    show: false, width: 1100, height: 680, useContentSize: true,
+    webPreferences: { offscreen: true, backgroundThrottling: false },
+  });
+  const web = win.webContents;
+  web.setAudioMuted(true);
+  web.setFrameRate(12);
+  const errors = [];
+  web.on('console-message', e => { if (e.level === 'error') errors.push(e.message); });
+  await win.loadFile(path.join(root, 'dist/index.html'));
+  const run = code => web.executeJavaScript(`(async () => {
+    const a = window.__freehold, s = a.session, g = s?.state;
+    const q = selector => document.querySelector(selector);
+    const check = (ok, msg) => { if (!ok) throw new Error(msg); };
+    const click = selector => {
+      const button = q(selector);
+      check(button && !button.disabled, 'Missing or disabled ' + selector);
+      button.click();
+    };
+    ${code}
+  })()`);
+  const shot = async (name) => {
+    if (!process.argv.includes('--shots')) return;
+    await sleep(1050);
+    fs.writeFileSync(path.join(scratch, 'trading-' + name + '.png'), (await web.capturePage()).toPNG());
+  };
+
+  await run("click('[data-act=rules]')");
+  await shot('help');
+  await run("click('[data-topic=\"1\"]')");
+  await shot('building');
+  await run(`
+    for (let i = 0; i < 5; i++) {
+      click('[data-topic="' + i + '"]');
+      check(document.querySelectorAll('.rules section:not([hidden])').length === 1, 'guide page');
+      check(q('.rules').scrollWidth <= q('.rules').clientWidth, 'guide overflow');
+    }
+    click('[data-close]');
+    click('[data-act=practice]');
+    click('[data-go]');
+  `);
+  await sleep(350);
+  await run(`
+    clearTimeout(s.botTimer);
+    s.scheduleBots = () => {};
+    g.current = 0;
+    g.phase = 'play';
+    g.sub = 'main';
+    g.turnNumber = 1;
+    for (let i = 1; i < g.players.length; i++) {
+      s.lobby.seats[i].kind = 'human';
+      g.players[i].isBot = false;
+    }
+    g.players[0].hand.timber = 8;
+    g.bank.timber = 11;
+    s.broadcastState();
+    click('[data-a=trade]');
+    click('[data-give=timber]');
+    click('[data-get=grain]');
+    click('button[data-bank]');
+    check(s.state.players[0].hand.timber === 4, 'first bank trade');
+    check(q('[data-give=timber].sel') && q('[data-get=grain].sel'), 'repeat selection');
+  `);
+  await shot('repeat');
+  await run(`
+    click('button[data-bank]');
+    check(s.state.players[0].hand.grain === 2 && s.state.players[0].hand.timber === 0, 'second bank trade');
+    check(q('button[data-bank]').disabled && !q('.toast.err'), 'invalid repeat');
+    click('[data-close]');
+  `);
+  await run(`
+    g.players[0].hand.timber = 8;
+    g.bank.timber = 11;
+    g.players[2].hand.ore = 18;
+    g.bank.ore = 1;
+    s.broadcastState();
+    click('[data-a=trade]');
+    click('[data-give=timber]');
+    click('[data-get=ore]');
+    click('button[data-bank]');
+    check(s.state.bank.ore === 0 && q('button[data-bank]').disabled && q('[data-get=ore].dis'), 'bank depleted');
+    click('[data-close]');
+  `);
+  await run(`
+    g.buildings[0] = { type: 'settlement', owner: 0 };
+    g.players[0].hand.clay = 1;
+    g.players[1].hand.wool = 1;
+    g.players[3].hand.ore = 1;
+    g.players[2].hand.ore = 1;
+    g.bank.ore = 16;
+    g.bank.clay = g.bank.wool = 18;
+    s.broadcastState();
+    check(!q('[data-a=road]').disabled && q('[data-a=settlement]').disabled, 'build affordability');
+    check(getComputedStyle(q('[data-a=settlement] .emblem')).filter.includes('grayscale(1)'), 'gray icon');
+    check(q('[data-a=settlement] .shortfall'), 'missing resource');
+    click('[data-emotebtn]');
+    check(document.querySelectorAll('[data-e]').length === 16, 'emote count');
+    s.relayEmote(1, '😈');
+    check(q('.bubble .emote-art'), 'emote art');
+  `);
+  await shot('emotes');
+  await run(`
+    click('[data-emotebtn]');
+    const chat = () => s.pushChat({ seat: 1, name: 'Guest', text: 'Muted chat' });
+    chat();
+    check(q('.dot'), 'unread chat');
+    click('[data-mute-player="1"]');
+    check(!q('.bubble') && !q('.dot'), 'clear current emote and notification');
+    s.relayEmote(1, '😈');
+    chat();
+    check(!q('.bubble') && !q('.dot') && !q('[data-msgs]').innerText.includes('Muted chat'), 'muted player');
+    s.relayEmote(2, 'GG');
+    check(q('.bubble[data-seat="2"]'), 'other player still visible');
+    click('[data-mute-player="1"]');
+    s.relayEmote(1, '😈');
+    check(q('.bubble[data-seat="1"]'), 'unmute');
+    click('[data-a=trade]');
+    click('[data-tab=players]');
+    click('[data-side=give][data-r=timber][data-d="1"]');
+    click('[data-side=want][data-r=ore][data-d="1"]');
+    click('button[data-offer]');
+    s.mySeat = 1;
+    s.broadcastState();
+    check(q('[data-acc]').disabled, 'short on original terms');
+    click('[data-counter]');
+    check(q('button[data-offer]').disabled, 'cannot counter with missing goods');
+    click('[data-side=give][data-r=ore][data-d="-1"]');
+    click('[data-side=give][data-r=wool][data-d="1"]');
+    click('[data-side=want][data-r=timber][data-d="1"]');
+  `);
+  await shot('edit');
+  await run(`
+    click('button[data-offer]');
+    check(s.state.trade.counters[1].give.wool === 1 && s.state.trade.counters[1].want.timber === 2, 'counter terms');
+    s.mySeat = 0;
+    s.apply(2, { type: 'respondTrade', id: 1, accept: true });
+    s.apply(3, { type: 'respondTrade', id: 1, accept: false });
+    click('[data-review="2"]');
+    check(q('[data-with="2"]') && !q('[data-reject]'), 'review acceptance');
+    click('[data-review="1"]');
+    check(q('[data-with="1"]') && q('[data-reject]'), 'review counter');
+  `);
+  await shot('review');
+  await run(`
+    s.apply(1, { type: 'counterTrade', id: 1, give: { wool: 1 }, want: { timber: 3 } });
+    check(!q('[data-with]'), 'changed terms need another review');
+    click('[data-review="1"]');
+    click('[data-with="1"]');
+    check(!s.state.trade && s.state.players[1].hand.timber === 3 && s.state.players[0].hand.wool === 1, 'confirm');
+    s.act({ type: 'offerTrade', give: { timber: 1 }, want: { ore: 1 } });
+    s.mySeat = 2;
+    s.broadcastState();
+    click('[data-counter]');
+    s.apply(0, { type: 'cancelTrade' });
+    check(!q('[data-key=trade]') && !q('.offer-box') && !q('.toast.err'), 'close stale editor');
+  `);
+  await run(`
+    s.mySeat = 0;
+    g.devDeck = [];
+    for (let i = 0; i < 15; i++) g.roads[i] = 0;
+    s.broadcastState();
+    check(q('[data-a=road]:disabled .empty-stock'), 'no pieces left');
+    check(q('[data-a=dev]:disabled').ariaDescription.includes('empty'), 'empty development deck');
+  `);
+  if (errors.length) throw new Error(errors.join('\n'));
+  console.log('Trading, guide, emotes, muting and affordability passed in Electron.');
+  app.exit(0);
+}).catch(error => { console.error(error); app.exit(1); });

@@ -54,12 +54,12 @@ export const DEV_DECK = [
   'university', 'market', 'greatHall', 'chapel', 'library',
 ];
 
-const VP_TEXT = 'One victory point. Reveal this card on your turn if, with it, you reach the number of points required for victory.';
+const VP_TEXT = 'One hidden victory point. It counts immediately and is revealed automatically when the game ends.';
 
 // kind: 'knight' | 'progress' | 'vp'
 export const DEV_INFO = {
   knight: { name: 'Knight', kind: 'knight', count: 14, icon: '🛡️', text: 'Move the Robber. Steal one resource from the owner of a settlement or city adjacent to the Robber’s new hex.' },
-  roadBuilding: { name: 'Road Building', kind: 'progress', count: 2, icon: '🛤️', text: 'Place two new roads as if you had just built them.' },
+  roadBuilding: { name: 'Road Building', kind: 'progress', count: 2, icon: '🛤️', text: 'Place up to two roads for free. You still need road pieces and open routes.' },
   yearOfPlenty: { name: 'Year of Plenty', kind: 'progress', count: 2, icon: '🌾', text: 'Take any two resources from the bank. They can be two of the same resource or two different resources.' },
   monopoly: { name: 'Monopoly', kind: 'progress', count: 2, icon: '⚖️', text: 'Announce one type of resource. All other players must give you all of their resources of that type.' },
   university: { name: 'University', kind: 'vp', count: 1, icon: '🎓', text: VP_TEXT },

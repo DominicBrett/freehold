@@ -65,9 +65,21 @@ export function legalActions(state, p, { offers = false, discardLimit = 60 } = {
   if (state.phase === 'play' && t && t.from !== p) {
     if (has(hand, t.want)) out.push({ type: 'respondTrade', id: t.id, accept: true });
     out.push({ type: 'respondTrade', id: t.id, accept: false });
+    if (offers) for (const give of RESOURCES) for (const want of RESOURCES) {
+      if (give === want || !hand[give]) continue;
+      if (RESOURCES.every((r) => t.want[r] === Number(r === give) && t.give[r] === Number(r === want))) continue;
+      out.push({ type: 'counterTrade', id: t.id, give: { [give]: 1 }, want: { [want]: 1 } });
+    }
   }
   if (state.current !== p) return out;
 
+  if (t) for (const [o, counter] of Object.entries(t.counters)) {
+    const reply = { id: t.id, with: Number(o), counterId: counter.id };
+    out.push({ type: 'rejectCounter', ...reply });
+    if (state.sub === 'main' && has(hand, counter.want) && has(state.players[o].hand, counter.give)) {
+      out.push({ type: 'confirmTrade', ...reply });
+    }
+  }
   const left = piecesLeft(state, p);
   switch (state.sub) {
     case 'setupSettlement':
@@ -147,6 +159,9 @@ export function bruteForceLegal(state, p) {
   if (state.trade) {
     cand.push({ type: 'respondTrade', id: state.trade.id, accept: true }, { type: 'respondTrade', id: state.trade.id, accept: false });
     for (let i = 0; i < state.players.length; i++) cand.push({ type: 'confirmTrade', id: state.trade.id, with: i });
+    for (const [o, c] of Object.entries(state.trade.counters)) {
+      for (const type of ['confirmTrade', 'rejectCounter']) cand.push({ type, id: state.trade.id, with: Number(o), counterId: c.id });
+    }
     cand.push({ type: 'cancelTrade' });
   }
   // Legality never depends on the log, and stack traces are not needed: both make

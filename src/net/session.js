@@ -142,8 +142,19 @@ class BaseSession extends Emitter {
     this.view = null; // redacted game state for me
     this.mySeat = -1;
     this.chat = [];
+    this.muted = new Set();
   }
   get isHost() { return false; }
+
+  // Lobby seat indexes can change. Use the host's public, session-local ID
+  // for chat history and mute preferences, never the player's reconnect token.
+  playerId(seat) {
+    return this.lobby.seats[seat]?.playerId ?? seat;
+  }
+
+  isMuted(msg) {
+    return !msg.system && this.muted.has(msg.playerId ?? this.playerId(msg.seat));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -167,7 +178,8 @@ export class HostSession extends BaseSession {
       seats: [],
     };
     this.lobby.board = generateMap(this.lobby.seed);
-    this.lobby.seats.push({ kind: 'human', peerId: 'self', token: getToken(), profile: { ...profile }, connected: true, host: true });
+    this.nextPlayerId = 1;
+    this.lobby.seats.push({ playerId: 0, kind: 'human', peerId: 'self', token: getToken(), profile: { ...profile }, connected: true, host: true });
     this.mySeat = 0;
     this.state = null;
     this.botMemos = {};
@@ -253,7 +265,7 @@ export class HostSession extends BaseSession {
     if (this.lobby.started) return reject('That game has already started.');
     if (this.lobby.seats.length >= this.lobby.max) return reject('The lobby is full.');
     const profile = this.uniqueProfile(d.profile);
-    this.lobby.seats.push({ kind: 'human', peerId, token: String(d.token || randomId(8)), profile, connected: true });
+    this.lobby.seats.push({ playerId: this.nextPlayerId++, kind: 'human', peerId, token: String(d.token || randomId(8)), profile, connected: true });
     this.sendWelcome(peerId, this.lobby.seats.length - 1);
     this.systemChat(`${profile.name} joined.`);
     this.broadcastLobby();
@@ -265,7 +277,7 @@ export class HostSession extends BaseSession {
 
   publicLobby() {
     const { seats, ...rest } = this.lobby;
-    return { ...rest, seats: seats.map((s) => ({ kind: s.kind, profile: s.profile, connected: s.connected, host: !!s.host })) };
+    return { ...rest, seats: seats.map((s) => ({ playerId: s.playerId, kind: s.kind, profile: s.profile, connected: s.connected, host: !!s.host })) };
   }
 
   broadcastLobby() {
@@ -309,7 +321,7 @@ export class HostSession extends BaseSession {
     const used = new Set(this.lobby.seats.map((s) => s.profile.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) || `Bot ${this.lobby.seats.length}`;
     const profile = this.uniqueProfile({ name, avatar: Math.floor(rngSecure() * AVATAR_COUNT), color: PLAYER_COLORS[this.lobby.seats.length].id });
-    this.lobby.seats.push({ kind: 'bot', peerId: null, profile, connected: true });
+    this.lobby.seats.push({ playerId: this.nextPlayerId++, kind: 'bot', peerId: null, profile, connected: true });
     this.broadcastLobby();
   }
 
@@ -397,7 +409,8 @@ export class HostSession extends BaseSession {
 
   scheduleBots() {
     if (this.botTimer || !this.state || this.state.phase === 'ended') return;
-    const next = this.findBotMove();
+    // Previewing the delay must not mark a bot's once-per-turn offer as sent.
+    const next = this.findBotMove(true);
     if (!next) {
       // waiting on a bot's own trade offer: poll again shortly
       if (this.state.trade && this.isBotSeat(this.state.trade.from)) {
@@ -405,7 +418,7 @@ export class HostSession extends BaseSession {
       }
       return;
     }
-    const quick = next.action.type === 'respondTrade' || next.action.type === 'discard';
+    const quick = ['respondTrade', 'counterTrade', 'discard'].includes(next.action.type);
     const delay = (quick ? 700 : this.state.phase === 'setup' ? 900 : 1000) * (this.botDelayScale ?? 1);
     this.botTimer = setTimeout(() => {
       this.botTimer = null;
@@ -424,12 +437,12 @@ export class HostSession extends BaseSession {
     }, delay);
   }
 
-  findBotMove() {
+  findBotMove(preview = false) {
     const n = this.state.players.length;
     for (let i = 0; i < n; i++) {
       if (!this.isBotSeat(i)) continue;
       const memo = (this.botMemos[i] ||= {});
-      const a = botAction(this.state, i, memo);
+      const a = botAction(this.state, i, preview ? { ...memo } : memo);
       if (a) return { seat: i, action: a };
     }
     return null;
@@ -443,6 +456,7 @@ export class HostSession extends BaseSession {
 
   pushChat(msg) {
     msg.ts = Date.now();
+    if (!msg.system) msg.playerId = this.playerId(msg.seat);
     this.chat.push(msg);
     if (this.chat.length > 100) this.chat.shift();
     this.net?.chat[0](msg);
@@ -469,7 +483,7 @@ export class HostSession extends BaseSession {
   }
 
   relayEmote(seat, emote) {
-    const msg = { seat, emote: String(emote).slice(0, 16), ts: Date.now() };
+    const msg = { seat, playerId: this.playerId(seat), emote: String(emote).slice(0, 16), ts: Date.now() };
     this.net?.emote[0](msg);
     this.emit('emote', msg);
   }
@@ -550,6 +564,8 @@ export class ClientSession extends BaseSession {
   wire() {
     const fromHost = (fn) => (d, ctx) => { if (ctx.peerId === this.hostPeer) fn(d); };
     this.net.lobby[1](fromHost((d) => {
+      const id = this.lobby.seats[this.mySeat]?.playerId;
+      if (id != null) this.mySeat = d.seats.findIndex((s) => s.playerId === id);
       this.lobby = d;
       this.emit('lobby', d);
     }));

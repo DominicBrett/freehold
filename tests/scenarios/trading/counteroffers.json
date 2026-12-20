@@ -1,0 +1,51 @@
+{
+  "name": "Trading: private counteroffers, competing replies and stale confirmations",
+  "game": { "players": 4, "seed": 1 },
+  "setup": {
+    "hands": {
+      "0": { "timber": 4, "grain": 2 }, "1": { "ore": 2 },
+      "2": { "wool": 3 }, "3": { "clay": 1 }
+    },
+    "dev": { "0": ["monopoly"] },
+    "play": { "current": 0, "sub": "main", "turn": 3 }
+  },
+  "steps": [
+    { "act": { "type": "offerTrade", "give": { "timber": 1 }, "want": { "clay": 1 } } },
+    { "act": { "type": "counterTrade", "id": 1, "give": { "grain": 1 }, "want": { "ore": 1 } }, "fails": "you made" },
+    { "player": 1, "act": { "type": "counterTrade", "id": 1, "give": { "ore": 3 }, "want": { "grain": 1 } }, "fails": "do not have" },
+    { "player": 1, "act": { "type": "counterTrade", "id": 1, "give": { "ore": 1 }, "want": { "ore": 1 } }, "fails": "same resource" },
+    { "player": 1, "act": { "type": "counterTrade", "id": 1, "give": { "ore": 1 }, "want": {} }, "fails": "both sides" },
+    { "player": 3, "act": { "type": "counterTrade", "id": 1, "give": { "clay": 1 }, "want": { "timber": 1 } }, "fails": "original offer" },
+    { "player": 1, "act": { "type": "counterTrade", "id": 1, "give": { "ore": 1 }, "want": { "grain": 3 } } },
+    { "player": 2, "act": { "type": "counterTrade", "id": 1, "give": { "wool": 2 }, "want": { "grain": 1 } } },
+    { "player": 3, "act": { "type": "respondTrade", "id": 1, "accept": true } },
+    { "expect": {
+      "trade.responses": { "$eq": { "1": "counter", "2": "counter", "3": "accept" } },
+      "view.0.trade.counters.1.want.grain": 3,
+      "view.1.trade.counters.1.id": 2, "view.1.trade.counters.2": { "$exists": false },
+      "view.2.trade.counters.2.give.wool": 2, "view.-1.trade.counters": { "$eq": {} }
+    } },
+    { "act": { "type": "confirmTrade", "id": 1, "with": 1, "counterId": 2 }, "fails": "do not have" },
+    { "act": { "type": "confirmTrade", "id": 1, "with": 2 }, "fails": "has not accepted" },
+    { "player": 2, "act": { "type": "confirmTrade", "id": 1, "with": 1, "counterId": 2 }, "fails": "not your turn" },
+    { "act": { "type": "rejectCounter", "id": 1, "with": 1, "counterId": 2 } },
+    { "expect": { "trade.responses.1": "rejected", "trade.responses.3": "accept" } },
+    { "player": 2, "act": { "type": "counterTrade", "id": 1, "give": { "wool": 1 }, "want": { "grain": 2 } } },
+    { "act": { "type": "confirmTrade", "id": 1, "with": 2, "counterId": 3 }, "fails": "no longer open" },
+    { "act": { "type": "rejectCounter", "id": 1, "with": 2, "counterId": 3 }, "fails": "no longer open" },
+    { "act": { "type": "confirmTrade", "id": 1, "with": 2, "counterId": 6 } },
+    { "expect": {
+      "trade": null, "players.0.hand": { "grain": 0, "timber": 4, "wool": 1 },
+      "players.2.hand": { "grain": 2, "wool": 2 }, "players.3.hand.clay": 1
+    } },
+    { "act": { "type": "offerTrade", "give": { "timber": 1 }, "want": { "clay": 1 } } },
+    { "player": 1, "act": { "type": "counterTrade", "id": 1, "give": { "ore": 1 }, "want": { "timber": 2 } }, "fails": "no longer open" },
+    { "player": 1, "act": { "type": "counterTrade", "id": 2, "give": { "ore": 1 }, "want": { "timber": 2 } } },
+    { "player": 3, "act": { "type": "counterTrade", "id": 2, "give": { "clay": 1 }, "want": { "timber": 2 } } },
+    { "player": 3, "act": { "type": "respondTrade", "id": 2, "accept": true } },
+    { "act": { "type": "playDev", "card": "monopoly", "resource": "ore" } },
+    { "expect": { "trade.counters": { "$eq": {} }, "trade.responses": { "$eq": { "3": "accept" } } } },
+    { "act": { "type": "confirmTrade", "id": 2, "with": 3 } },
+    { "expect": { "trade": null, "players.0.hand.clay": 1, "players.3.hand.timber": 1 } }
+  ]
+}

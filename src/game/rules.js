@@ -113,7 +113,7 @@ export function totalVP(state, p) {
   return publicVP(state, p) + hiddenVP(state, p);
 }
 
-function canAfford(hand, cost) {
+export function canAfford(hand, cost) {
   return Object.entries(cost).every(([r, n]) => hand[r] >= n);
 }
 
@@ -418,6 +418,29 @@ function hasHand(hand, need) {
   return RESOURCES.every((r) => hand[r] >= (need[r] || 0));
 }
 
+// Terms are always from the perspective of the player proposing them.
+// Checking the recipient's hand here would let a player probe hidden cards.
+function tradeTerms(state, p, a) {
+  const give = validHand(a.give);
+  const want = validHand(a.want);
+  if (!handTotal(give) || !handTotal(want)) fail('A trade needs cards on both sides');
+  if (RESOURCES.some((r) => give[r] && want[r])) fail('You cannot give and ask for the same resource');
+  if (!hasHand(state.players[p].hand, give)) fail('You do not have those cards');
+  if (RESOURCES.some((r) => want[r] > BANK_PER_RESOURCE)) fail('Invalid amount');
+  return { give, want };
+}
+
+function openTrade(state, id) {
+  if (state.phase !== 'play' || !state.trade || state.trade.id !== id) fail('That offer is no longer open');
+  return state.trade;
+}
+
+function currentCounter(t, a) {
+  const counter = Number.isInteger(a.with) && t.counters[a.with];
+  if (!counter || counter.id !== a.counterId) fail('That counteroffer is no longer open');
+  return counter;
+}
+
 export function rollDice(rng) {
   return [1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6)];
 }
@@ -439,7 +462,7 @@ export function applyAction(prev, p, action, rng = Math.random) {
   return state;
 }
 
-// Keep an open offer honourable after any action: drop acceptances from players who
+// Keep an open offer honourable after any action: drop replies from players who
 // can no longer pay (e.g. after the offerer's Monopoly or steal), and withdraw the
 // offer when the offerer no longer holds the offered cards (e.g. after a bank trade).
 function pruneTrade(state) {
@@ -452,7 +475,11 @@ function pruneTrade(state) {
     return;
   }
   for (const [o, r] of Object.entries(t.responses)) {
-    if (r === 'accept' && !hasHand(state.players[o].hand, t.want)) delete t.responses[o];
+    const payment = r === 'accept' ? t.want : t.counters[o]?.give;
+    if (payment && !hasHand(state.players[o].hand, payment)) {
+      delete t.responses[o];
+      delete t.counters[o];
+    }
   }
 }
 
@@ -728,22 +755,17 @@ const HANDLERS = {
   offerTrade(state, p, a) {
     requireTurn(state, p);
     requireSub(state, 'main');
-    const give = validHand(a.give);
-    const want = validHand(a.want);
-    if (handTotal(give) === 0 || handTotal(want) === 0) fail('A trade needs cards on both sides');
-    if (RESOURCES.some((r) => give[r] > 0 && want[r] > 0)) fail('You cannot give and ask for the same resource');
-    if (!hasHand(state.players[p].hand, give)) fail('You do not have those cards');
+    const { give, want } = tradeTerms(state, p, a);
     state.tradeSeq += 1;
-    state.trade = { id: state.tradeSeq, from: p, give, want, responses: {} };
+    state.trade = { id: state.tradeSeq, from: p, give, want, responses: {}, counters: {} };
     log(state, `${nm(state, p)} offers ${resList(give)} for ${resList(want)}.`);
     ev(state, { type: 'offer', player: p });
   },
 
   respondTrade(state, p, a) {
-    if (state.phase !== 'play') fail('Not now');
-    const t = state.trade;
-    if (!t || t.id !== a.id) fail('That offer is no longer open');
+    const t = openTrade(state, a.id);
     if (p === t.from) fail('You made this offer');
+    delete t.counters[p];
     if (a.accept) {
       if (!hasHand(state.players[p].hand, t.want)) fail('You do not have the requested cards');
       t.responses[p] = 'accept';
@@ -751,21 +773,41 @@ const HANDLERS = {
     ev(state, { type: 'tradeResponse', player: p, accept: !!a.accept });
   },
 
+  counterTrade(state, p, a) {
+    const t = openTrade(state, a.id);
+    if (p === t.from) fail('You made this offer');
+    const { give, want } = tradeTerms(state, p, a);
+    if (RESOURCES.every((r) => give[r] === t.want[r] && want[r] === t.give[r])) fail('Accept the original offer instead');
+    // Bind confirmation to this exact revision, even if the reply changes in flight.
+    t.counters[p] = { id: state.seq + 1, give, want };
+    t.responses[p] = 'counter';
+    ev(state, { type: 'tradeResponse', player: p, counter: true });
+  },
+
+  rejectCounter(state, p, a) {
+    requireTurn(state, p);
+    const t = openTrade(state, a.id);
+    currentCounter(t, a);
+    delete t.counters[a.with];
+    t.responses[a.with] = 'rejected';
+  },
+
   confirmTrade(state, p, a) {
     requireTurn(state, p);
     requireSub(state, 'main');
-    const t = state.trade;
-    if (!t || t.id !== a.id) fail('That offer is no longer open');
+    const t = openTrade(state, a.id);
     const o = a.with;
-    if (!Number.isInteger(o) || t.responses[o] !== 'accept') fail('That player has not accepted');
+    const counter = a.counterId !== undefined ? currentCounter(t, a) : null;
+    if (!counter && (!Number.isInteger(o) || t.responses[o] !== 'accept')) fail('That player has not accepted');
+    const give = counter ? counter.want : t.give;
+    const want = counter ? counter.give : t.want;
     const mine = state.players[p].hand;
     const theirs = state.players[o].hand;
-    // pruneTrade keeps both true after every action; checked again for safety
-    if (!hasHand(mine, t.give)) fail('You no longer have the offered cards');
-    if (!hasHand(theirs, t.want)) fail('They no longer have the requested cards');
+    if (!hasHand(mine, give)) fail('You do not have the offered cards');
+    if (!hasHand(theirs, want)) fail('They no longer have the requested cards');
     for (const r of RESOURCES) {
-      mine[r] += t.want[r] - t.give[r];
-      theirs[r] += t.give[r] - t.want[r];
+      mine[r] += want[r] - give[r];
+      theirs[r] += give[r] - want[r];
     }
     log(state, `${nm(state, p)} traded with ${nm(state, o)}.`);
     ev(state, { type: 'trade', player: p, with: o });
@@ -809,6 +851,11 @@ export function redactFor(state, viewer) {
   const reveal = s.phase === 'ended';
   s.devDeckCount = s.devDeck.length;
   s.devDeck = [];
+  if (s.trade && viewer !== s.trade.from) {
+    for (const seat of Object.keys(s.trade.counters)) {
+      if (Number(seat) !== viewer) delete s.trade.counters[seat];
+    }
+  }
   s.players.forEach((pl, i) => {
     pl.handCount = handTotal(pl.hand);
     pl.devCount = pl.dev.length;

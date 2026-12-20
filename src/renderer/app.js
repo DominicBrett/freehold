@@ -2,11 +2,12 @@
 import { BoardView, colorHex } from '../render/scene.js';
 import { GEO } from '../game/board.js';
 import {
-  RESOURCES, RESOURCE_INFO, TERRAIN, COSTS, PIECE_LIMITS, DEV_INFO, DEV_KINDS, PLAYER_COLORS, handTotal, isVPCard,
+  RESOURCES, RESOURCE_INFO, TERRAIN, COSTS, PIECE_LIMITS, DEV_INFO, PLAYER_COLORS, handTotal, isVPCard,
+  BANK_PER_RESOURCE, WIN_POINTS, emptyHand,
 } from '../game/constants.js';
 import {
   validSettlementSpots, validRoadSpots, validCitySpots, validRaiderHexes, stealTargets,
-  tradeRatios, playableDev, piecesLeft, publicVP, totalVP, describeSub,
+  tradeRatios, playableDev, piecesLeft, publicVP, totalVP, describeSub, canAfford,
 } from '../game/rules.js';
 import { Directory, HostSession, ClientSession } from '../net/session.js';
 import { icon, crest, tilePosition } from '../ui/icons.js';
@@ -100,7 +101,10 @@ function confirmModal(title, text, okLabel = 'OK', danger = false) {
 }
 
 const resIcon = (r) => `<span class="goods" role="img" title="${RESOURCE_INFO[r]?.name || 'Development card'}" style="background-position:${tilePosition(r === 'dev' ? 5 : RESOURCES.indexOf(r))}"></span>`;
-const costHTML = (cost) => Object.entries(cost).map(([r, n]) => resIcon(r).repeat(n)).join('');
+const costHTML = (cost, hand) => Object.entries(cost).map(([r, n]) => {
+  const paid = hand ? Math.min(n, hand[r] || 0) : n;
+  return resIcon(r).repeat(paid) + `<span class="shortfall">${resIcon(r)}</span>`.repeat(n - paid);
+}).join('');
 
 function handToHTML(h) {
   const parts = RESOURCES.filter((r) => h[r] > 0).map((r) => `${h[r]}×${resIcon(r)}`);
@@ -118,7 +122,7 @@ const app = {
   view: null,
   buildMode: null,
   sideTab: 'log',
-  unread: 0,
+  unread: new Set(),
   lastSeq: -1,
 
   myTurnNotified: -1,
@@ -326,43 +330,94 @@ document.addEventListener('fullscreenchange', refreshFullscreen);
 // Rules
 // --------------------------------------------------------------------------
 function showRules() {
+  const goal = app.view?.winPoints ?? WIN_POINTS;
+  const pages = ['First turns', 'Building', 'Trading', 'Cards & awards', 'Controls'];
+  const row = (art, name, detail) => `<div class="guide-row">${art}<div><b>${name}</b> ${detail}</div></div>`;
   openModal(`
-    <h2>How to Play FREEHOLD</h2>
-    <div class="rules">
-      <p>Be the first settler to reach <b>${app.view?.winPoints ?? 10} victory points</b> on your own turn.</p>
-      <h3>The island</h3>
-      <p>19 tiles: Timberland ${resIcon('timber')}, Clay Pits ${resIcon('clay')}, Meadows ${resIcon('wool')}, Fields ${resIcon('grain')}, Peaks ${resIcon('ore')} and the barren Dunes. Each producing tile carries a number from 2 to 12. Red 6s and 8s are rolled most often, and they never sit next to each other.</p>
-      <h3>Setup</h3>
-      <ul><li>Each player places a settlement and a road. Then the order snakes back, so the last player places twice in a row.</li>
-      <li>Your second settlement gives you one resource from each tile it touches.</li></ul>
-      <h3>Your turn</h3>
-      <ul><li><b>Roll</b>: every tile with that number produces. A settlement collects 1 resource and a city collects 2.</li>
-      <li><b>Trade</b> with other players, or with the bank at 4:1. A 3:1 harbor improves the bank rate for every resource; a 2:1 harbor does so for one resource.</li>
-      <li><b>Build</b> as much as you can afford, then end your turn.</li></ul>
-      <h3>Building costs</h3>
-      <div class="costs">
-        <span class="e">${costHTML(COSTS.road)}</span><span><b>Road</b>: must connect to your road or building</span>
-        <span class="e">${costHTML(COSTS.settlement)}</span><span><b>Settlement</b> (1 VP): must connect to your road and be at least 2 edges from any building</span>
-        <span class="e">${costHTML(COSTS.city)}</span><span><b>City</b> (2 VP): upgrades one of your settlements</span>
-        <span class="e">${costHTML(COSTS.dev)}</span><span><b>Development card</b>: a random card from the deck</span>
-      </div>
-      <h3>Rolling a 7: the Robber</h3>
-      <ul><li>Anyone holding more than 7 cards discards half of them, rounded down.</li>
-      <li>The roller moves the Robber to a new tile. That tile produces nothing until the Robber leaves.</li>
-      <li>The roller then steals 1 random card from a player with a building on that tile.</li></ul>
-      <h3>Development cards (25)</h3>
-      ${Object.entries(DEV_KINDS).map(([kind, k]) => `<p style="margin:8px 0 2px"><b>${k.name} cards: ${k.total} total</b></p>
-      <ul>${Object.entries(DEV_INFO).filter(([, d]) => d.kind === kind).map(([, d]) => `<li><span class="emoji">${d.icon}</span> <b>${d.name}</b> ×${d.count}: ${d.text}</li>`).join('')}</ul>`).join('')}
-      <p>You may play one Knight or Progress card per turn, even before rolling, but never on the turn you bought it. Victory Point cards are never played; they count automatically and are revealed when they win you the game.</p>
-      <h3>Special awards (2 VP each)</h3>
-      <ul><li><b>Grand Road</b>: the first player with a continuous road of 5 or more segments. Another player takes it only by building a longer one. An opponent's settlement placed on your road breaks it.</li>
-      <li><b>Mightiest Guard</b>: the first player to play 3 Knights. Another player takes it only by playing more.</li></ul>
-      <h3>Controls</h3>
-      <ul><li><b>W A S D</b> or the arrow keys move the camera. Left-drag rotates, right-drag pans, and the mouse wheel zooms. Press <b>Home</b> to reset the camera or <b>H</b> to enjoy the scenery.</li>
-      <li>Press <b>R</b> to roll, <b>1–4</b> to build or buy a card, <b>T</b> to trade and <b>E</b> to end your turn. The gold tabs show how many pieces you have left.</li>
-      <li>Press <b>Esc</b> to cancel placement or open the game menu. <b>F11</b> switches between fullscreen and windowed play.</li></ul>
+    <h2>How to play</h2>
+    <nav class="tabbar" aria-label="How to play topics">${pages.map((name, i) =>
+      `<button class="t" data-topic="${i}">${name}</button>`).join('')}</nav>
+    <div class="rules" tabindex="0">
+      <section>
+        <h3>Reach ${goal} victory points on your turn</h3>
+        <p>Each settlement is worth 1 point and each city is worth 2. Expand along roads, upgrade your settlements and collect awards or hidden points to reach the goal.</p>
+        <h3>Choose your first two sites</h3>
+        <p>Hover over a marked corner to see the tiles it touches. Look for several resources and a mix of numbers. The red 6s and 8s produce most often. Timber and clay let you build roads early.</p>
+        <p>Click a corner for a free settlement, then choose an adjoining edge for a free road. Everyone places one pair, then the order reverses. Your second settlement earns one card from each neighboring tile except the Dunes.</p>
+        <h3>Roll, trade and build</h3>
+        <p>Press <kbd>R</kbd> to roll. <b>Everyone collects</b> from matching tiles. If an 8 rolls and you have a settlement and a city touching a Meadow marked 8, you get 3 wool. The Robber blocks the tile he occupies.</p>
+        <p>Trade and build in any order, as often as you can afford. Press <kbd>E</kbd> to pass the dice. Keep watching the board for income and offers between turns.</p>
+        <h3>When a 7 rolls</h3>
+        <p>No tiles produce. Anyone with more than 7 resource cards chooses half to discard, rounded down. With 9 cards you discard 4. Development cards are safe.</p>
+        <p>The roller moves the Robber to a different tile and steals one random resource from a neighboring opponent with cards. If several qualify, choose one.</p>
+      </section>
+      <section hidden>
+        <h3>Spend cards from your hand</h3>
+        <p>Gray actions are unavailable. A red ring marks each missing card. The gold tab shows your remaining pieces. Hover for the exact cost or reason you can’t build.</p>
+        ${row(actionEmblem('road'), 'Road · 1 timber and 1 clay', 'Extend a road or start from your own building. An opponent’s building blocks the way. Roads alone score no points.')}
+        ${row(actionEmblem('settlement'), 'Settlement · 1 timber, 1 clay, 1 wool and 1 grain', 'Follow your road to an empty corner. Leave at least one empty corner between buildings, even your own. Each settlement earns 1 point and collects 1 card per producing tile.')}
+        ${row(actionEmblem('city'), 'City · 2 grain and 3 ore', 'Upgrade your own settlement. A city earns 2 points in total and collects 2 cards per producing tile. The settlement returns to your supply.')}
+        ${row(actionEmblem('dev'), 'Development card · 1 wool, 1 grain and 1 ore', 'Draw the top card into your hand. Other players see only how many cards you hold.')}
+        <h3>Know the land</h3>
+        <div class="guide-resources">${Object.values(TERRAIN).filter((t) => t.resource).map(({name, resource}) =>
+          `<span>${resIcon(resource)}${name}<b>${RESOURCE_INFO[resource].name}</b></span>`).join('')}</div>
+        <p>Spent cards return to the bank. If the bank can’t pay everyone for a resource, nobody gets that resource this roll. A sole collector takes what remains.</p>
+      </section>
+      <section hidden>
+        <h3>Trade with other players</h3>
+        <p>After rolling, press <kbd>T</kbd> and choose <b>Players</b>. Use + and − to choose what you give and what you get. Send your offer to the table. Only the player taking a turn can start and confirm a deal.</p>
+        <p>Choose a player’s reply to see the terms. Switch between replies to compare them. <b>Confirm trade</b> exchanges cards with that player and closes all replies. You can also reject a counteroffer or cancel the whole offer.</p>
+        <h3>Make a counteroffer</h3>
+        <p>On someone else’s turn, accept, decline or choose <b>Counteroffer</b>. The editor starts with the proposed trade from your side. Change either row and send it back. You can edit or withdraw your reply until the other player confirms. Bots wait up to 20 seconds for replies.</p>
+        <p class="guide-example">Suppose you’re offered ${resIcon('grain')} grain for ${resIcon('clay')} clay, but you have wool instead. Remove the clay under <b>You give</b>, add ${resIcon('wool')} wool and send your counteroffer.</p>
+        <h3>Use the bank or a harbor</h3>
+        <p>Choose <b>Bank & harbors</b> to swap four identical cards for one different card in stock. A building at either end of a harbor cuts the cost to three of any one kind or two of the pictured resource. Your best rate applies automatically.</p>
+        <p>Press <b>Trade</b> again to repeat the exchange while both sides have enough cards.</p>
+      </section>
+      <section hidden>
+        <h3>Development cards</h3>
+        <p>Click a card in your hand to play it before rolling or during trading and building. You can play one Knight or Progress card per turn, starting on the turn after you buy it.</p>
+        ${Object.values(DEV_INFO).filter((d) => d.kind !== 'vp').map((d, i) =>
+          row(`<span class="goods" style="background-position:${tilePosition(7 + i)}"></span>`, `${d.name} × ${d.count}`, d.text)).join('')}
+        <p><b>Victory points</b> count immediately, even on the turn you buy them. Each of the five landmark cards is worth 1 hidden point. The game reveals them automatically at the end.</p>
+        <h3>Two awards worth 2 points each</h3>
+        <p><b>Grand Road</b> goes to the first player with a continuous route of at least 5 roads. Count each edge once and follow one path at forks. An opponent can break your route by building on it.</p>
+        <p><b>Mightiest Guard</b> goes to the first player to play 3 Knights. To take either award from its holder, beat their count. A tie leaves the holder in place.</p>
+      </section>
+      <section hidden>
+        <h3>At the table</h3>
+        <p><kbd>R</kbd> Roll &nbsp; <kbd>T</kbd> Trade &nbsp; <kbd>E</kbd> End turn</p>
+        <p><kbd>1</kbd> Road &nbsp; <kbd>2</kbd> Settlement &nbsp; <kbd>3</kbd> City &nbsp; <kbd>4</kbd> Buy a development card</p>
+        <p><kbd>Esc</kbd> cancels placement, closes a dialog or opens the game menu. Play continues while menus are open.</p>
+        <h3>Chat and emotes</h3>
+        ${row(emoteArt(0), 'Say hello', `Press <kbd>Enter</kbd> for chat or choose ${icon('emote')} in the upper right to send an emote.`)}
+        ${row(icon('mute'), 'Mute a player', 'Click the speaker beside their name in the lobby or standings. This hides their chat and emotes for you until you unmute them or leave. You still see trades and game events.')}
+        <h3>Explore the island</h3>
+        <p>Left-drag to rotate, right-drag to pan and scroll to zoom. Move with <kbd>W A S D</kbd> or the arrow keys. Press <kbd>Home</kbd> to reset the camera.</p>
+        <p><kbd>H</kbd> hides or restores the interface. <kbd>F11</kbd> switches between fullscreen and a window.</p>
+      </section>
     </div>
-    <div class="actions"><button class="btn" data-close>Got it</button></div>`, { wide: true });
+    <div class="actions"><button class="btn secondary" data-next></button><button class="btn" data-close>Got it</button></div>`, {
+    key: 'rules', wide: true,
+    onMount(m) {
+      const tabs = m.querySelectorAll('[data-topic]');
+      const sections = m.querySelectorAll('.rules section');
+      const next = m.querySelector('[data-next]');
+      const show = (index) => {
+        tabs.forEach((tab, i) => {
+          tab.classList.toggle('on', i === index);
+          tab.setAttribute('aria-pressed', String(i === index));
+          sections[i].hidden = i !== index;
+        });
+        m.querySelector('.rules').scrollTop = 0;
+        next.hidden = index === pages.length - 1;
+        next.textContent = next.hidden ? '' : `Next · ${pages[index + 1]}`;
+        next.onclick = () => show(index + 1);
+      };
+      tabs.forEach((tab, i) => { tab.onclick = () => show(i); });
+      show(0);
+    },
+  });
 }
 
 // --------------------------------------------------------------------------
@@ -557,7 +612,7 @@ function attachSession(s) {
   app.lastSeq = -1;
 
   app.buildMode = null;
-  app.unread = 0;
+  app.unread.clear();
   app.myTurnNotified = -1;
   s.on('lobby', (lobby) => {
     if (app.session !== s) return;
@@ -576,7 +631,12 @@ function attachSession(s) {
   s.on('state', (view) => { if (app.session === s) onState(view); });
   s.on('chat', (msg) => { if (app.session === s) onChat(msg); });
   s.on('emote', (msg) => { if (app.session === s) onEmote(msg); });
-  s.on('error', (msg) => { if (app.session === s) { audio.play('error'); toast(esc(msg), { err: true }); } });
+  s.on('error', (msg) => {
+    if (app.session !== s) return;
+    if (modalRoot.querySelector('[data-key="trade"]')) app.tradeRedraw();
+    audio.play('error');
+    toast(esc(msg), { err: true });
+  });
   s.on('closed', (reason) => {
     if (app.session !== s) return;
     app.session = null;
@@ -652,7 +712,7 @@ function renderLobby() {
         <div class="nm">${esc(seat.profile.name)} ${i === s.mySeat ? '<span class="muted">(you)</span>' : ''}</div>
         <div class="sub">${seat.host ? '👑 Host · ' : ''}${seat.kind === 'bot' ? '🤖 Bot · ' : ''}${esc(AVATARS[seat.profile.avatar].name)}</div>
       </div>
-      ${i === s.mySeat ? '<button class="btn secondary small" data-edit>Edit</button>' : ''}
+      ${i === s.mySeat ? '<button class="btn secondary small" data-edit>Edit</button>' : muteButton(i)}
       ${s.isHost && i > 0 ? `<button class="btn danger small" data-kick="${i}" title="Remove">✕</button>` : ''}
     </div>`).join('');
   const empty = Math.max(0, L.max - L.seats.length);
@@ -685,27 +745,55 @@ function renderLobby() {
   });
 }
 
+function muteButton(i) {
+  const s = app.session;
+  const seat = s.lobby.seats[i];
+  if (i === s.mySeat || seat?.kind !== 'human') return '';
+  const muted = s.muted.has(s.playerId(i));
+  const label = `${muted ? 'Unmute' : 'Mute'} chat and emotes from ${esc(seat.profile.name)}`;
+  return `<button class="player-mute" data-mute-player="${i}" aria-pressed="${muted}" title="${label}" aria-label="${label}">${icon(muted ? 'mute' : 'sound')}</button>`;
+}
+
+ui.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-mute-player]');
+  if (!button) return;
+  const s = app.session;
+  const i = Number(button.dataset.mutePlayer);
+  const id = s.playerId(i);
+  if (s.muted.has(id)) s.muted.delete(id);
+  else {
+    s.muted.add(id);
+    app.unread.delete(id);
+    ui.querySelector(`.pcard[data-seat="${i}"] .bubble`)?.remove();
+  }
+  button.outerHTML = muteButton(i);
+  renderChatMessages(ui.querySelector('[data-msgs]'));
+  renderTabs();
+});
+
 function renderChatMessages(el) {
   if (!el || !app.session) return;
-  el.innerHTML = app.session.chat.map(chatLine).join('');
+  el.innerHTML = app.session.chat.filter((m) => !app.session.isMuted(m)).map(chatLine).join('');
   el.scrollTop = el.scrollHeight;
 }
 
 function chatLine(m) {
   if (m.system) return `<div class="msg sys">${esc(m.text)}</div>`;
-  const seat = app.session?.lobby?.seats?.[m.seat];
+  const seats = app.session.lobby.seats;
+  const seat = m.playerId == null ? seats[m.seat] : seats.find((s) => s.playerId === m.playerId);
   const col = seat ? colorHex(seat.profile.color) : '#fff';
   return `<div class="msg"><span class="who" style="color:${col}">${esc(m.name)}:</span> ${esc(m.text)}</div>`;
 }
 
 function onChat(msg) {
+  if (app.session.isMuted(msg)) return;
   const el = ui.querySelector('[data-msgs]');
   if (el) {
     el.insertAdjacentHTML('beforeend', chatLine(msg));
     el.scrollTop = el.scrollHeight;
   }
   if (app.screen === 'game' && (app.sideTab !== 'chat' || ui.querySelector('.sidepanel.folded')) && !msg.system) {
-    app.unread++;
+    app.unread.add(msg.playerId ?? app.session.playerId(msg.seat));
     renderTabs();
   }
   if (!msg.system && msg.seat !== app.session?.mySeat) audio.play('chat');
@@ -743,7 +831,7 @@ function showGame() {
         <div class="bank panel" data-bank title="Bank"></div>
         <div class="tools panel">
           <button data-mute title="Mute or unmute sound">${icon(audio.settings.musicOn || audio.settings.sfxOn ? 'sound' : 'mute')}</button>
-          <button data-emotebtn title="Emotes">${icon('emote')}</button>
+          <button data-emotebtn title="Emotes" aria-expanded="false" aria-controls="emotes">${icon('emote')}</button>
           <button data-costs title="Building costs">${icon('costs')}</button>
           <button data-settings title="Settings">${icon('settings')}</button>
           <button data-menu title="Game menu (Esc)">${icon('menu')}</button>
@@ -766,7 +854,7 @@ function showGame() {
         <div class="actions panel" data-actions></div>
       </div>
       <div class="devhand" data-devhand></div>
-      <div class="emote-picker panel hidden" data-emotes></div>
+      <div class="emote-picker panel hidden" data-emotes id="emotes"></div>
     </div>`;
   const form = ui.querySelector('[data-chat]');
   form.onsubmit = (e) => {
@@ -795,14 +883,19 @@ function showGame() {
   ui.querySelector('[data-costs]').onclick = showCosts;
   ui.querySelector('[data-menu]').onclick = showGameMenu;
   const ep = ui.querySelector('[data-emotes]');
-  ep.innerHTML = EMOTES.map((e) => `<button class="${e.length > 3 ? 'txt' : ''}" data-e="${esc(e)}">${esc(e)}</button>`).join('');
-  ui.querySelector('[data-emotebtn]').onclick = () => ep.classList.toggle('hidden');
+  ep.innerHTML = EMOTES.map(([code, label], index) => `<button aria-label="${label}" data-e="${code}">${emoteArt(index)}</button>`).join('') +
+    '<div class="emote-caption">Choose an emote</div>';
+  ui.querySelector('[data-emotebtn]').onclick = () => toggleEmotes(ep.classList.contains('hidden'));
+  const caption = ep.querySelector('.emote-caption');
+  ep.onpointerover = ep.onfocusin = (event) => {
+    caption.textContent = event.target.closest('[data-e]')?.ariaLabel || 'Choose an emote';
+  };
   ep.querySelectorAll('[data-e]').forEach((b) => (b.onclick = () => {
     const now = Date.now();
     if (app.lastEmote && now - app.lastEmote < 1300) return;
     app.lastEmote = now;
     app.session.sendEmote(b.dataset.e);
-    ep.classList.add('hidden');
+    toggleEmotes(false);
   }));
   renderChatMessages(ui.querySelector('[data-msgs]'));
   ui.querySelector('[data-fold]').onclick = () => {
@@ -856,7 +949,26 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('pointerleave',()=>ui.querySelector('[data-inspect]')?.classList.add('hidden'));
 
-const EMOTES = ['👋', '😄', '😂', '😮', '😢', '😡', '👍', '👏', '🤝', '🤔', '😈', '🙏', 'GG', 'Nice!', 'Oops', 'Hurry!'];
+// Keep the original wire values so earlier clients can still display reactions.
+const EMOTES = [
+  ['👋', 'Ahoy!'], ['😄', 'Woolly good!'], ['😂', 'Baa-ha-ha!'], ['😮', 'Holy sheep!'],
+  ['😢', 'My last grain!'], ['😡', 'Baa humbug!'], ['👍', 'Timber approved'], ['👏', 'Well played!'],
+  ['🤝', 'Deal!'], ['🤔', 'Seems sheepish…'], ['😈', 'Yoink!'], ['🙏', 'Spare a brick?'],
+  ['GG', 'Good game!'], ['Nice!', 'What a roll!'], ['Oops', 'Oops…'], ['Hurry!', 'Time is grain!'],
+];
+
+function emoteArt(index) {
+  return `<span class="emote-art" style="background-position:${tilePosition(index)}" aria-hidden="true"></span>`;
+}
+
+function toggleEmotes(open) {
+  ui.querySelector('[data-emotes]').classList.toggle('hidden', !open);
+  ui.querySelector('[data-emotebtn]').setAttribute('aria-expanded', String(open));
+}
+
+document.addEventListener('pointerdown', (event) => {
+  if (ui.querySelector('[data-emotes]:not(.hidden)') && !event.target.closest('[data-emotebtn], [data-emotes]')) toggleEmotes(false);
+});
 
 function dieHTML(kind) {
   const layouts = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
@@ -898,7 +1010,7 @@ function showJournal(tab, folded = false) {
     const area = ui.querySelector(chat ? '[data-msgs]' : '[data-log]');
     area.scrollTop = area.scrollHeight;
     if (chat) {
-      app.unread = 0;
+      app.unread.clear();
       ui.querySelector('[data-chat] input').focus();
     }
   }
@@ -908,7 +1020,7 @@ function showJournal(tab, folded = false) {
 function renderTabs() {
   const el = ui.querySelector('[data-tabs]');
   if (!el) return;
-  el.innerHTML = `<button class="tab ${app.sideTab === 'log' ? 'on' : ''}" data-t="log">${icon('log')} Activity</button><button class="tab ${app.sideTab === 'chat' ? 'on' : ''}" data-t="chat">${icon('chat')} Chat${app.unread ? '<span class="dot"></span>' : ''}</button>`;
+  el.innerHTML = `<button class="tab ${app.sideTab === 'log' ? 'on' : ''}" data-t="log">${icon('log')} Activity</button><button class="tab ${app.sideTab === 'chat' ? 'on' : ''}" data-t="chat">${icon('chat')} Chat${app.unread.size ? '<span class="dot"></span>' : ''}</button>`;
   el.querySelectorAll('.tab').forEach((t) => (t.onclick = () => showJournal(t.dataset.t)));
 }
 
@@ -940,7 +1052,6 @@ function onState(view) {
   board.syncState(view);
   if (isNew && !first) processEvents(view, prev);
   if (first && view.dice) showDice(view.dice, false);
-  if (app.buildMode && !buildModeValid()) app.buildMode = null;
   updateHUD();
   updateBoardMode();
   checkRequiredModals();
@@ -1016,6 +1127,9 @@ function processEvents(view, prev) {
       case 'offer':
         if (e.player !== mine) audio.play('chat');
         break;
+      case 'tradeResponse':
+        if (e.counter && view.trade?.from === mine) audio.play('trade');
+        break;
       case 'offerWithdrawn':
         if (e.player !== mine) toast(`${playerName(view, e.player)} withdrew their trade offer`);
         break;
@@ -1076,7 +1190,7 @@ function updatePlayers() {
         ${active ? '<div class="turn-arrow"></div>' : ''}
         ${avatarHTML(p.avatar, p.color, 44)}
         <div class="info">
-          <div class="nm"><span title="${esc(p.name)}">${esc(p.name)}</span>${offline ? '<small>Offline</small>' : p.isBot ? '<small>Bot</small>' : i === me() ? '<small class="self">You</small>' : ''}</div>
+          <div class="nm"><span title="${esc(p.name)}">${esc(p.name)}</span>${offline ? '<small>Offline</small>' : p.isBot ? '<small>Bot</small>' : i === me() ? '<small class="self">You</small>' : ''}${muteButton(i)}</div>
           <div class="stats">
             <span title="Resource cards">${icon('cards')} ${p.handCount}</span>
             <span title="Development cards">${icon('dev')} ${p.devCount}</span>
@@ -1211,10 +1325,6 @@ function showCardReveal(type, caption) {
   setTimeout(() => el.remove(), 2200);
 }
 
-function canAfford(hand, cost) {
-  return Object.entries(cost).every(([r, n]) => hand[r] >= n);
-}
-
 function updateActions() {
   const v = app.view;
   const el = ui.querySelector('[data-actions]');
@@ -1231,6 +1341,7 @@ function updateActions() {
     city: mainPhase && canAfford(hand, COSTS.city) && left.city > 0 && validCitySpots(v, i).length > 0,
     dev: mainPhase && canAfford(hand, COSTS.dev) && (v.devDeckCount ?? 0) > 0,
   };
+  if (app.buildMode && !can[app.buildMode]) app.buildMode = null;
   const btn = (key, label, enabled, k, primary = false) => {
     const cost = COSTS[key];
     const remaining = left[key];
@@ -1257,7 +1368,7 @@ function updateActions() {
       ${k ? `<kbd>${k}</kbd>` : ''}
       ${stock ? `<span class="stock ${remaining === 0 ? 'empty-stock' : ''}" aria-hidden="true">${remaining}</span>` : ''}
       ${actionEmblem(key)}<span class="action-label">${label}</span>
-      ${cost ? `<span class="cost">${costHTML(cost)}</span>` : ''}
+      ${cost ? `<span class="cost">${costHTML(cost, hand)}</span>` : ''}
       ${tip.length ? `<span class="hover-note" aria-hidden="true"><b>${name}</b>${tip.map(line => `<span>${line}</span>`).join('')}</span>` : ''}
     </button>`;
   };
@@ -1305,11 +1416,6 @@ function doAction(a) {
       updateHint();
       break;
   }
-}
-
-function buildModeValid() {
-  const v = app.view;
-  return v && v.phase === 'play' && v.current === me() && v.sub === 'main';
 }
 
 function updateBoardMode() {
@@ -1367,105 +1473,201 @@ function updateLog() {
 }
 
 // ----- trade offer box -------------------------------------------------------
-function updateOffer() {
+// Always label the goods from the viewer's perspective.
+function offerLine(give, get) {
+  return `<div class="offer-line">
+    <div class="side"><small>You give</small>${handToHTML(give)}</div>
+    ${icon('trade')}
+    <div class="side"><small>You get</small>${handToHTML(get)}</div>
+  </div>`;
+}
+
+function updateOffer(review = app.tradeReview) {
   const v = app.view;
   const el = ui.querySelector('[data-offer]');
   if (!el) return;
   const t = v.trade;
-  if (!t || v.phase !== 'play') { el.innerHTML = ''; return; }
   const i = me();
-  const line = `<div class="offer-line"><span class="side">${handToHTML(t.give)}</span> ⇄ <span class="side">${handToHTML(t.want)}</span></div>`;
+  app.tradeReview = null;
+  if (!t || v.phase !== 'play') { el.innerHTML = ''; return; }
+  const hand = v.players[i].hand;
+  const act = (action) => app.session.act({ id: t.id, ...action });
+
   if (t.from === i) {
-    const others = v.players.map((p, k) => k).filter((k) => k !== i);
+    // Never switch what the confirmation button buys when a reply changes.
+    if (review?.id === t.id && (review.counterId != null
+      ? t.counters?.[review.with]?.id === review.counterId
+      : t.responses[review.with] === 'accept')) app.tradeReview = review;
+    const selected = app.tradeReview?.with;
+    const counter = t.counters?.[selected];
+    const give = counter ? counter.want : t.give;
+    const get = counter ? counter.give : t.want;
+    const canPay = canAfford(hand, give);
+    const labels = { accept: 'Accepted', counter: 'Counteroffer', decline: 'Declined', rejected: 'Rejected' };
+    const replies = v.players.map((p, k) => {
+      if (k === i) return '';
+      const status = t.responses[k];
+      const ready = status === 'accept' || status === 'counter';
+      return `<button class="resp ${status || ''}" data-review="${k}" aria-pressed="${selected === k}" ${ready ? '' : 'disabled'}>
+        ${avatarHTML(p.avatar, p.color, 26)}
+        <span><b title="${esc(p.name)}">${esc(p.name)}</b><small>${labels[status] || 'Waiting…'}</small></span>
+      </button>`;
+    }).join('');
     el.innerHTML = `<div class="offer-box panel">
-      <div style="font-weight:700">Your offer: you give ⇄ you get</div>${line}
-      <div class="resp-list">${others.map((k) => {
-        const r = t.responses[k];
-        const p = v.players[k];
-        return `<div class="resp ${r || ''}">${avatarHTML(p.avatar, p.color, 28)} ${esc(p.name)} ${r === 'accept' ? `<button class="btn good small" data-with="${k}">Trade</button>` : r === 'decline' ? '✕' : '<span class="loading" style="width:12px;height:12px;border-width:2px"></span>'}</div>`;
-      }).join('')}</div>
-      <div style="margin-top:10px"><button class="btn secondary small" data-cancel>Cancel offer</button></div></div>`;
-    el.querySelectorAll('[data-with]').forEach((b) => (b.onclick = () => app.session.act({ type: 'confirmTrade', id: t.id, with: Number(b.dataset.with) })));
-    el.querySelector('[data-cancel]').onclick = () => app.session.act({ type: 'cancelTrade' });
-  } else {
-    const myResp = t.responses[i];
-    const hand = v.players[i]?.hand;
-    const canPay = hand && RESOURCES.every((r) => hand[r] >= t.want[r]);
-    el.innerHTML = `<div class="offer-box panel">
-      <div style="font-weight:700">${playerName(v, t.from)} offers: they give ⇄ you give</div>${line}
-      ${myResp ? `<div class="muted">${myResp === 'accept' ? 'You accepted. Waiting for them to confirm…' : 'You declined.'}</div>` : `
-      <div class="row" style="justify-content:center;margin-top:6px">
-        <button class="btn good small" data-acc ${canPay ? '' : 'disabled'}>${canPay ? 'Accept' : "Can't afford"}</button>
-        <button class="btn danger small" data-dec>Decline</button>
-      </div>`}</div>`;
-    el.querySelector('[data-acc]')?.addEventListener('click', () => app.session.act({ type: 'respondTrade', id: t.id, accept: true }));
-    el.querySelector('[data-dec]')?.addEventListener('click', () => app.session.act({ type: 'respondTrade', id: t.id, accept: false }));
+      <strong>${counter ? 'Counteroffer from ' + playerName(v, selected) : selected != null ? 'Trade with ' + playerName(v, selected) : 'Your offer'}</strong>
+      ${offerLine(give, get)}
+      <div class="resp-list">${replies}</div>
+      <div class="offer-actions">
+        <button class="btn secondary small" data-cancel>Cancel offer</button>
+        ${counter ? '<button class="btn danger small" data-reject>Reject counter</button>' : ''}
+        ${selected != null ? `<button class="btn good small" data-with="${selected}" ${canPay && v.sub === 'main' ? '' : 'disabled'}>${!canPay ? 'Short on cards' : v.sub === 'main' ? 'Confirm trade' : 'Finish action first'}</button>`
+          : '<span class="muted">Select a reply to review it</span>'}
+      </div></div>`;
+    el.querySelectorAll('[data-review]').forEach((button) => {
+      const seat = Number(button.dataset.review);
+      button.onclick = () => updateOffer(selected === seat ? null : { id: t.id, with: seat, counterId: t.counters?.[seat]?.id });
+    });
+    el.querySelector('[data-with]')?.addEventListener('click', () => act({ type: 'confirmTrade', ...review }));
+    el.querySelector('[data-reject]')?.addEventListener('click', () => act({ type: 'rejectCounter', ...review }));
+    el.querySelector('[data-cancel]').onclick = () => act({ type: 'cancelTrade' });
+    return;
   }
+
+  const response = t.responses[i];
+  const counter = t.counters?.[i];
+  const canPay = canAfford(hand, t.want);
+  const messages = {
+    accept: 'Accepted. Waiting for confirmation…', decline: 'You declined.',
+    counter: 'Counteroffer sent. Waiting for confirmation…', rejected: 'Your counteroffer was rejected.',
+  };
+  el.innerHTML = `<div class="offer-box panel">
+    <strong>Offer from ${playerName(v, t.from)}</strong>
+    ${offerLine(t.want, t.give)}
+    ${counter ? `<div class="counter-summary">Your counteroffer &nbsp; ${handToHTML(counter.give)} → ${handToHTML(counter.want)}</div>` : ''}
+    ${response ? `<div class="muted">${messages[response]}</div>` : ''}
+    <div class="offer-actions">
+      ${response === 'accept' ? '' : `<button class="btn good small" data-acc ${canPay ? '' : 'disabled'}>${canPay ? 'Accept' : 'Short on cards'}</button>`}
+      ${t.counters ? `<button class="btn small" data-counter>${counter ? 'Edit counter' : 'Counteroffer'}</button>` : ''}
+      ${response === 'decline' ? '' : `<button class="btn secondary small" data-dec>${counter || response === 'accept' ? 'Withdraw' : 'Decline'}</button>`}
+    </div></div>`;
+  el.querySelector('[data-acc]')?.addEventListener('click', () => act({ type: 'respondTrade', accept: true }));
+  el.querySelector('[data-dec]')?.addEventListener('click', () => act({ type: 'respondTrade', accept: false }));
+  el.querySelector('[data-counter]')?.addEventListener('click', () => showTrade(t));
 }
 
 // ----- trade modal ------------------------------------------------------------
-function showTrade() {
-  const v = app.view;
+function showTrade(incoming = null) {
   const i = me();
-  let tab = 'bank';
+  let tab = incoming ? 'players' : 'bank';
   let give = null, get = null;
-  const offer = { give: emptyH(), want: emptyH() };
+  const previous = incoming?.counters[i];
+  const offer = {
+    give: { ...(previous?.give ?? incoming?.want ?? emptyHand()) },
+    want: { ...(previous?.want ?? incoming?.give ?? emptyHand()) },
+  };
   closeKeyedModal('trade');
   openModal('<div data-body></div>', {
     key: 'trade', wide: true,
     onMount: (m, close) => {
       const draw = () => {
         const v = app.view;
-        if (!v || v.current !== i || v.sub !== 'main') return close();
+        if (v?.phase !== 'play') return close();
+        if (incoming ? v.trade?.id !== incoming.id : v.current !== i || v.sub !== 'main') return close();
         const hand = v.players[i].hand;
         const ratios = tradeRatios(v, i);
+        // A local host can redraw synchronously inside act(). Keep a repeatable
+        // pair intact until the player or the bank runs short.
+        if ((give && hand[give] < ratios[give]) || (get && !v.bank[get])) give = get = null;
+        if (get === give) get = null;
         // How the hand changes if the trade on screen goes through.
-        const delta = emptyH();
+        const delta = emptyHand();
         if (tab === 'bank') {
-          if (give) delta[give] -= ratios[give];
-          if (get) delta[get] += 1;
+          if (give && get) {
+            delta[give] -= ratios[give];
+            delta[get] += 1;
+          }
         } else {
           for (const r of RESOURCES) delta[r] = offer.want[r] - offer.give[r];
         }
-        let body = `<h2>Trade</h2>
-          <div class="tabbar"><div class="t ${tab === 'bank' ? 'on' : ''}" data-tab="bank">Bank & harbors</div><div class="t ${tab === 'players' ? 'on' : ''}" data-tab="players">Players</div></div>
-          ${tradeHandBar(hand, delta)}`;
+        let body = incoming
+          ? `<h2>Counteroffer</h2><div class="counter-summary">${playerName(v, incoming.from)} offers ${handToHTML(incoming.give)} for ${handToHTML(incoming.want)}</div>`
+          : `<h2>Trade</h2><div class="tabbar"><button class="t ${tab === 'bank' ? 'on' : ''}" data-tab="bank">Bank & harbors</button><button class="t ${tab === 'players' ? 'on' : ''}" data-tab="players">Players</button></div>`;
+        body += tradeHandBar(hand, delta);
+        const original = incoming && RESOURCES.every((r) => offer.give[r] === incoming.want[r] && offer.want[r] === incoming.give[r]);
         if (tab === 'bank') {
+          const bankPicker = (paying) => RESOURCES.map((r) => {
+            const name = RESOURCE_INFO[r].name;
+            const ratio = ratios[r];
+            const selected = (paying ? give : get) === r;
+            const disabled = paying ? hand[r] < ratio : !v.bank[r] || r === give;
+            const stock = paying ? `You have ${hand[r]}` : `${v.bank[r]} in bank`;
+            return `<button class="rp click ${selected ? 'sel' : ''} ${disabled ? 'dis' : ''}"
+              data-${paying ? 'give' : 'get'}="${r}" aria-pressed="${selected}" ${disabled ? 'disabled' : ''}>
+              <span class="ic">${resIcon(r)}</span><span class="nm">${name}</span>
+              <span class="ratio">${paying ? `${ratio} for 1` : 'Get 1'}</span><span class="sub">${stock}</span>
+            </button>`;
+          }).join('');
+          const label = give && get ? `Trade ${ratios[give]} ${resIcon(give)} → 1 ${resIcon(get)}`
+            : give ? 'Choose what to receive' : get ? 'Choose what to give' : 'Choose resources';
           body += `<div class="trade-grid">
-            <div><label class="field">You give</label><div class="res-picker">${RESOURCES.map((r) => `
-              <div class="rp click ${give === r ? 'sel' : ''} ${hand[r] < ratios[r] ? 'dis' : ''}" data-give="${r}" title="${hand[r] < ratios[r] ? `You need ${ratios[r]} ${RESOURCE_INFO[r].name} to trade` : `Give ${ratios[r]} ${RESOURCE_INFO[r].name}`}"><div class="ic">${resIcon(r)}</div><div class="nm">${RESOURCE_INFO[r].name}</div><div class="ratio">${ratios[r]} for 1</div><div class="sub">you have ${hand[r]}</div></div>`).join('')}</div></div>
-            <div><label class="field">You receive</label><div class="res-picker">${RESOURCES.map((r) => `
-              <div class="rp click ${get === r ? 'sel' : ''} ${v.bank[r] < 1 || r === give ? 'dis' : ''}" data-get="${r}" title="Get 1 ${RESOURCE_INFO[r].name}"><div class="ic">${resIcon(r)}</div><div class="nm">${RESOURCE_INFO[r].name}</div><div class="ratio">get 1</div><div class="sub">${v.bank[r]} in bank</div></div>`).join('')}</div></div>
+            <div><label class="field">You give</label><div class="res-picker">${bankPicker(true)}</div></div>
+            <div><label class="field">You receive</label><div class="res-picker">${bankPicker(false)}</div></div>
           </div>
-          <div class="actions"><button class="btn secondary" data-close>Close</button><button class="btn" data-bank ${give && get ? '' : 'disabled'}>${!give && !get ? 'Choose resources' : 'Trade'} ${give ? `${ratios[give]} ${resIcon(give)}` : ''} ${give || get ? '→' : ''} ${get ? `1 ${resIcon(get)}` : ''}</button></div>`;
+          <div class="actions"><button class="btn secondary" data-close>Close</button>
+            <button class="btn" data-bank ${give && get ? '' : 'disabled'}>${label}</button></div>`;
         } else {
-          const picker = (side, limit) => `<div class="res-picker">${RESOURCES.map((r) => `
-            <div class="rp ${offer[side][r] ? 'sel' : ''} ${limit && !limit[r] ? 'none' : ''}"><div class="ic">${resIcon(r)}</div><div class="n">${offer[side][r]}</div>
-            ${limit ? `<div class="sub">of ${limit[r]} you have</div>` : `<div class="sub">${RESOURCE_INFO[r].name}</div>`}
-            <div class="pm"><button data-side="${side}" data-r="${r}" data-d="-1" ${offer[side][r] ? '' : 'disabled'}>−</button><button data-side="${side}" data-r="${r}" data-d="1" ${limit && offer[side][r] >= limit[r] ? 'disabled' : ''}>+</button></div></div>`).join('')}</div>`;
-          const valid = handTotal(offer.give) > 0 && handTotal(offer.want) > 0 && !RESOURCES.some((r) => offer.give[r] && offer.want[r]);
-          body += `<label class="field">You give (from your hand)</label>${picker('give', hand)}
-            <label class="field">You want</label>${picker('want', null)}
-            <p style="font-size:13px;opacity:.8">Every other player sees your offer and can accept. You then choose who to trade with.</p>
-            <div class="actions"><button class="btn secondary" data-close>Close</button><button class="btn" data-offer ${valid ? '' : 'disabled'}>Send offer</button></div>`;
+          const picker = (side, limit) => `<div class="res-picker">${RESOURCES.map((r) => {
+            const n = offer[side][r];
+            const max = limit ? limit[r] : BANK_PER_RESOURCE;
+            const name = RESOURCE_INFO[r].name;
+            const adjust = (d) => `<button data-side="${side}" data-r="${r}" data-d="${d}"
+              aria-label="${d < 0 ? 'Remove' : 'Add'} ${name} ${side === 'give' ? 'to give' : 'to receive'}"
+              ${(d < 0 ? n === 0 : n >= max) ? 'disabled' : ''}>${d < 0 ? '−' : '+'}</button>`;
+            return `<div class="rp ${n ? 'sel' : ''} ${n > max ? 'over' : !max ? 'none' : ''}">
+              <div class="trade-good" data-good title="Top half adds one, bottom half removes one">
+                ${resIcon(r)}<b>${n}</b>
+              </div>
+              <div class="sub">${name}${limit ? ` · ${max} held` : ''}</div>
+              <div class="pm">${adjust(-1)}${adjust(1)}</div>
+            </div>`;
+          }).join('')}</div>`;
+          const covered = canAfford(hand, offer.give);
+          const valid = covered && handTotal(offer.give) > 0 && handTotal(offer.want) > 0;
+          const hint = !covered ? 'Reduce the highlighted amounts to match your hand.'
+            : incoming ? 'Change either side with + or −. Only the player who made the offer can confirm.'
+            : 'Everyone can accept, decline or counter. Select a reply to review the deal before you confirm.';
+          const submit = !incoming ? 'Send offer' : original ? 'Accept original offer' : 'Send counteroffer';
+          body += `<label class="field">You give</label>${picker('give', hand)}
+            <label class="field">You get</label>${picker('want', null)}
+            <p class="trade-help ${covered ? 'muted' : 'warning'}">${hint}</p>
+            <div class="actions"><button class="btn secondary" data-close>Close</button><button class="btn" data-offer ${valid ? '' : 'disabled'}>${submit}</button></div>`;
         }
         m.querySelector('[data-body]').innerHTML = body;
         m.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close));
         m.querySelectorAll('[data-tab]').forEach((t) => (t.onclick = () => { tab = t.dataset.tab; draw(); }));
-        m.querySelectorAll('[data-give]').forEach((b) => (b.onclick = () => { give = b.dataset.give; if (get === give) get = null; draw(); }));
-        m.querySelectorAll('[data-get]').forEach((b) => (b.onclick = () => { get = b.dataset.get; draw(); }));
-        m.querySelector('[data-bank]')?.addEventListener('click', () => {
+        m.querySelectorAll('[data-give]:not(.dis)').forEach((b) => (b.onclick = () => { give = b.dataset.give; draw(); }));
+        m.querySelectorAll('[data-get]:not(.dis)').forEach((b) => (b.onclick = () => { get = b.dataset.get; draw(); }));
+        m.querySelector('[data-bank]')?.addEventListener('click', (event) => {
+          if (!give || !get || give === get || hand[give] < ratios[give] || !v.bank[get]) return;
+          event.currentTarget.disabled = true;
           app.session.act({ type: 'bankTrade', give, get });
-          give = null; get = null;
         });
+        m.querySelectorAll('[data-good]').forEach((card) => (card.onclick = (event) => {
+          const box = card.getBoundingClientRect();
+          const d = event.clientY < box.top + box.height / 2 ? 1 : -1;
+          card.parentElement.querySelector(`[data-d="${d}"]`).click();
+        }));
         m.querySelectorAll('[data-side]').forEach((b) => (b.onclick = () => {
           const side = b.dataset.side, r = b.dataset.r, d = Number(b.dataset.d);
-          offer[side][r] = Math.max(0, Math.min(side === 'give' ? hand[r] : 19, offer[side][r] + d));
+          offer[side][r] += d;
           if (d > 0) offer[side === 'give' ? 'want' : 'give'][r] = 0;
           draw();
         }));
         m.querySelector('[data-offer]')?.addEventListener('click', () => {
-          app.session.act({ type: 'offerTrade', give: offer.give, want: offer.want });
+          const action = !incoming ? { type: 'offerTrade', ...offer }
+            : original ? { type: 'respondTrade', id: incoming.id, accept: true }
+            : { type: 'counterTrade', id: incoming.id, ...offer };
+          app.session.act(action);
           close();
         });
       };
@@ -1475,21 +1677,21 @@ function showTrade() {
   });
 }
 
-function emptyH() {
-  return { timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 };
-}
-
 // The player's hand, always on show while trading, with the result of the trade being set up.
 function tradeHandBar(hand, delta) {
   const changed = RESOURCES.some((r) => delta[r]);
+  const after = handTotal(hand) + handTotal(delta);
+  const short = RESOURCES.some((r) => hand[r] + delta[r] < 0);
   return `<div class="trade-hand">
-    <span class="lbl">${changed ? 'Your hand after trade' : 'Your hand'}</span>
+    <span class="lbl">${short ? 'Missing cards' : changed ? 'Your hand after trade' : 'Your hand'}</span>
     ${RESOURCES.map((r) => {
       const d = delta[r];
-      return `<div class="th ${d < 0 ? 'loss' : d > 0 ? 'gain' : ''} ${hand[r] || d ? '' : 'zero'}" title="${RESOURCE_INFO[r].name}: you have ${hand[r]}${d ? `, ${hand[r] + d} after this trade` : ''}">
-        ${resIcon(r)}<b>${hand[r]}</b>${d ? `<span class="arrow">→</span><b class="after">${hand[r] + d}</b>` : ''}</div>`;
+      const amount = hand[r] + d;
+      const result = amount < 0 ? `${-amount} short` : amount;
+      return `<div class="th ${d < 0 ? 'loss' : d > 0 ? 'gain' : ''} ${hand[r] || d ? '' : 'zero'}" title="${RESOURCE_INFO[r].name} · ${hand[r]} held">
+        ${resIcon(r)}<b>${hand[r]}</b>${d ? `<span class="arrow">→</span><b class="after">${result}</b>` : ''}</div>`;
     }).join('')}
-    <span class="total">${handTotal(hand)} cards</span>
+    ${short ? '' : `<span class="total">${after} card${after === 1 ? '' : 's'}</span>`}
   </div>`;
 }
 
@@ -1551,7 +1753,7 @@ function checkRequiredModals() {
 }
 
 function showDiscard(need, key) {
-  const sel = emptyH();
+  const sel = emptyHand();
   openModal('<div data-body></div>', {
     key,
     dismissable: false,
@@ -1593,21 +1795,25 @@ function showSteal() {
 
 // ----- emotes --------------------------------------------------------------------
 function onEmote(msg) {
+  const index = EMOTES.findIndex(([code]) => code === msg.emote);
+  if (index < 0 || !Number.isInteger(msg.seat) || app.session.isMuted(msg)) return;
+  const label = EMOTES[index][1];
   audio.play('emote');
   const el = ui.querySelector(`.pcard[data-seat="${msg.seat}"]`);
   if (el) {
     el.querySelectorAll('.bubble').forEach((b) => b.remove());
     const b = document.createElement('div');
-    b.className = `bubble ${msg.emote.length > 3 ? 'text' : ''}`;
+    b.className = 'bubble';
+    b.setAttribute('role', 'status');
     b.dataset.seat = msg.seat;
-    b.textContent = msg.emote;
+    b.innerHTML = `${emoteArt(index)}<span>${label}</span>`;
     el.appendChild(b);
     setTimeout(() => b.remove(), 3200);
   }
   // in lobby, show in chat
   if (app.screen === 'lobby') {
     const seat = app.session.lobby.seats[msg.seat];
-    onChat({ seat: msg.seat, name: seat?.profile.name || '?', text: msg.emote });
+    onChat({ ...msg, name: seat?.profile.name || '?', text: label });
   }
 }
 
@@ -1735,7 +1941,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'escape') {
     const emotes = ui.querySelector('[data-emotes]');
     if (e.repeat) return;
-    if (!emotes.classList.contains('hidden')) emotes.classList.add('hidden');
+    if (!emotes.classList.contains('hidden')) toggleEmotes(false);
     else if (app.buildMode) {
       app.buildMode = null;
       updateActions();

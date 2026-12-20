@@ -34,7 +34,9 @@ To uninstall, open **Settings → Apps** in Windows, find **FREEHOLD** and click
 
 - FREEHOLD starts in fullscreen. Use **F11** or the **Fullscreen** switch in Settings to play in a window.
 - **Esc** cancels a placement, closes a dialog, or opens the game menu. The match continues while the menu is open.
-- The gold tabs on Road, Settle and City show how many pieces you have left. The small keys on the left are shortcuts. Hover over an action for its cost and any missing resources.
+- Gray actions are unavailable. A red ring marks each missing resource and the gold tabs show how many pieces you have left. Hover over an action for the exact cost and reason.
+- Press **T** to trade. The bank keeps your selection for repeat exchanges while supplies last. Under **Players**, send an offer, select a reply to review it and confirm one deal. On another player's turn, use **Counteroffer** to edit either side of their proposal. Bots can negotiate too.
+- Choose the smiley to send a painted emote. Click the speaker beside another player's name in the lobby or standings to mute their chat and emotes for the session. Click again to unmute. Trades and game activity remain visible.
 - Hover over a resource to see your hand, the bank supply and your best exchange rate. Collapse Activity and Chat with the arrow, or press **Enter** to open chat.
 - **W A S D** or the arrow keys move the camera around the island. Drag with the left mouse button to rotate, drag with the right to pan, and scroll to zoom. **Home** returns to the overview.
 - Press **H** or select the eye button for a scenic view without the HUD or tile labels. Press **H** again or **Esc** to return. The HUD also returns when your turn begins.
@@ -61,6 +63,7 @@ These animations run locally and leave resources, turn timing and scoring unchan
 ```sh
 npm install
 npm test          # wildlife, routes, rules, harness and every tests/scenarios/**/*.json
+npm run build && npx --no-install electron tests/trading-ui.cjs  # offscreen Windows UI checks
 npm start         # build the renderer and launch Electron
 npm run dist      # build release/FREEHOLD-Setup-*.exe and FREEHOLD-Portable-*.exe
 ```
