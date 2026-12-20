@@ -189,6 +189,9 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; }
 .seat.emptyseat { border-left-color: rgba(255,255,255,0.15); color: var(--muted); justify-content: center; min-height: 72px; border-style: dashed; border-width: 1px 1px 1px 5px; border-color: rgba(255,255,255,0.12); }
 .code-box { font-family: Consolas, monospace; font-size: 26px; letter-spacing: 0.18em; font-weight: 700; padding: 6px 14px; border-radius: 10px; background: rgba(0,0,0,0.35); user-select: text; }
 .lobby-bar { display: flex; gap: 10px; padding: 12px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.lobby-details { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.lobby-clock { display: flex; align-items: center; gap: 4px; }
+.lobby-clock .hourglass { height: 1.2em; color: var(--gold); }
 
 /* chat */
 .chat { display: flex; flex-direction: column; padding: 12px; min-height: 0; }
@@ -266,31 +269,70 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; }
 @keyframes emoteIn { from { transform: scale(0.2) translateY(10px); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes emoteOut { to { transform: translateY(-14px); opacity: 0; } }
 
+.turn-header { position: absolute; inset: 0 0 auto; pointer-events: none; }
 .status {
-  position: absolute; top: 0; left: 50%; transform: translateX(-50%); pointer-events: none;
+  position: relative; margin-inline: auto; width: max-content;
   --cut: polygon(0 0,100% 0,calc(100% - 14px) calc(100% - 11px),54% calc(100% - 11px),50% 100%,46% calc(100% - 11px),14px calc(100% - 11px));
   text-align: center; max-width: 43vw; min-width: clamp(306px,24vw,460px); filter: drop-shadow(0 5px 8px #00121d88);
 }
 .status::before { content: ''; position: absolute; inset: -2px; background: var(--gilt); clip-path: var(--cut); }
 .banner {
-  position: relative; padding: clamp(9px,1.5vh,20px) 33px 22px; clip-path: var(--cut);
+  position: relative; display: flex; align-items: center; padding: clamp(9px,1.5vh,20px) 33px 22px; clip-path: var(--cut);
   font: 400 clamp(19px,1.51vw,27px)/1.25 var(--serif); text-shadow: 0 2px 4px #06101d;
   background: var(--panel);
 }
+.banner [role=status] { flex: 1; min-width: 0; }
 .status.mine .banner { background: var(--weave), radial-gradient(ellipse at top, #22535b, #0c2733 90%); }
 .banner::after { content: ''; position: absolute; width: 6px; height: 6px; bottom: 7px; left: calc(50% - 3px); background: var(--gilt); transform: rotate(45deg); }
 .status .sub { font: 650 clamp(10px,.76vw,13px)/1.4 var(--sans); text-transform: uppercase; letter-spacing: .155em; margin-bottom: 3px; white-space: nowrap; }
 .status .sub > span { overflow: hidden; text-overflow: ellipsis; }
-.turn-clock {
-  position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 3px 12px; border-radius: 999px;
-  font: 600 clamp(11px,.8vw,14px)/1.4 var(--sans); color: var(--muted); background: #081a25e6; border: 1px solid var(--line);
+
+/* The gauge spans the banner. The hourglass and figures stay together on its right. */
+.status:has(.turn-clock:not([hidden])) { min-width: clamp(402px,31vw,590px); }
+.banner:has(.turn-clock:not([hidden])) { padding-bottom: 29px; }
+.turn-clock:not([hidden]) {
+  display: flex; align-items: center; gap: .38em; color: #badee1; white-space: nowrap;
+  font: bold clamp(24px,1.7vw,32px)/1 Cambria, var(--serif);
+  font-variant-numeric: tabular-nums; text-align: center; text-shadow: 0 2px 3px #020d18;
 }
-.turn-clock[hidden] { display: none; }
-.turn-clock b { color: var(--text); font-variant-numeric: tabular-nums; }
 .turn-clock.mine { color: var(--gold); }
-.turn-clock.urgent { color: var(--bad); border-color: var(--bad); animation: clockPulse 1s ease-in-out infinite; }
-.turn-clock.urgent b { color: var(--bad); }
-@keyframes clockPulse { 50% { box-shadow: 0 0 10px #f4897288; } }
+.turn-clock.urgent { color: #ff9980; }
+.turn-clock .hourglass { height: 1.42em; filter: drop-shadow(0 2px 2px #0009); }
+.hourglass .sand-top { clip-path: inset(calc(100% - 100% * var(--remaining,.6)) 0 0) fill-box; }
+.hourglass .sand-bottom {
+  transform-box: fill-box; transform-origin: bottom; transform: scaleY(calc(1 - var(--remaining,.6)));
+}
+.hourglass .sand-stream { opacity: calc(100 * var(--remaining,1)); }
+.turn-clock small {
+  display: block; font: 650 clamp(10px,.72vw,13px)/1.4 var(--sans);
+  text-transform: uppercase; letter-spacing: .12em;
+}
+.banner .turn-clock::before {
+  content: ''; width: 1px; height: 1.7em; margin: 0 .38em 0 .8em;
+  background: linear-gradient(transparent,#e6c284,transparent);
+}
+.clock-track {
+  position: absolute; inset: auto 30px 17px; height: 6px; padding: 1px;
+  background: #04121a; box-shadow: 0 1px #abcfd242, inset 0 1px 2px #020a10;
+}
+.clock-track::before, .clock-track::after {
+  content: ''; position: absolute; top: 0; width: 6px; height: 6px; z-index: 1;
+  transform: rotate(45deg); background: var(--gilt); box-shadow: 0 0 0 1px #533a24;
+}
+.clock-track::before { left: -3px; }
+.clock-track::after { right: -3px; }
+.clock-track i {
+  display: block; height: 100%; transform-origin: left; transform: scaleX(var(--remaining));
+  background: linear-gradient(#fff7,transparent 60%,#3814004d), currentColor;
+  box-shadow: 0 0 6px color-mix(in srgb,currentColor 50%,transparent);
+}
+.modal .turn-clock { float: right; margin-left: 14px; font-size: 22px; }
+.modal .clock-track { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .clock-track i { transition: transform .25s linear; }
+  .turn-clock.urgent b { animation: clockPulse 1s ease-in-out infinite; }
+}
+@keyframes clockPulse { 50% { text-shadow: 0 0 10px #ff6446cd, 0 2px 3px #020d18; } }
 .topright { position: absolute; top: var(--pad); right: var(--pad); display: flex; flex-direction: column-reverse; gap: 8px; width: var(--rail); }
 .map-tools, .tools { display: flex; justify-content: space-evenly; padding: 3px; }
 .map-tools { position: absolute; right: var(--pad); bottom: var(--above); }
@@ -511,7 +553,7 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; }
 .offer-goods.multiple .goods, .counter-summary .goods { width: 28px; }
 .counter-declined { font-weight: 600; color: #ffa88e; }
 .counter-result {
-  position: absolute; top: clamp(80px,10vh,112px); left: 50%; transform: translateX(-50%);
+  position: absolute; top: calc(100% + 12px); left: 50%; transform: translateX(-50%); pointer-events: auto;
   display: flex; gap: 16px; align-items: center; padding: 11px 12px 11px 18px;
   z-index: 7; font-size: 14px; border-color: #ca886e; background: linear-gradient(115deg,#3e2b29,#112530);
 }

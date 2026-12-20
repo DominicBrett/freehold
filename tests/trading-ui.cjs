@@ -80,11 +80,21 @@ app.whenReady().then(async () => {
     g.players[0].hand.timber = 8;
     g.bank.timber = 11;
     s.broadcastState();
+    check(q('[data-clock]').hidden, 'practice has no countdown');
+    // Replay timed host snapshots without joining a public lobby.
+    const timer = { seats: [0], remaining: 45000, total: 90000 };
+    s.emit('state', { ...s.view, timer });
+    const clock = q('.banner [data-clock]');
+    check(clock.classList.contains('mine') && clock.querySelector('b').textContent === '0:45', 'local countdown');
+    check(Math.abs(Number(clock.style.getPropertyValue('--remaining')) - 0.5) < 0.01, 'half-full gauge');
     click('[data-a=trade]');
+    s.emit('state', { ...s.view, timer: { ...timer, remaining: 10000 } });
+    check(q('.modal [data-clock].urgent b').textContent === '0:10' && clock.classList.contains('urgent'), 'trade and banner warn together');
     click('[data-give=timber]');
     click('[data-get=grain]');
     click('button[data-bank]');
     check(s.state.players[0].hand.timber === 4, 'first bank trade');
+    check(clock.hidden && q('.modal [data-clock]').hidden, 'untimed snapshot clears both clocks');
     check(q('[data-give=timber].sel') && q('[data-get=grain].sel'), 'repeat selection');
   `);
   await shot('repeat');
@@ -193,7 +203,10 @@ app.whenReady().then(async () => {
     const id = s.state.trade.id;
     s.act({ type: 'counterTrade', id, give: { ore: 1 }, want: { clay: 1 } });
     s.apply(0, { type: 'rejectCounter', id, with: 2, counterId: s.state.trade.counters[2].id });
+    s.emit('state', { ...s.view, timer: { seats: [0], remaining: 90000, total: 120000 } });
+    check(q('[data-clock]:not(.mine) b').textContent === '1:30', 'other player countdown');
     check(q('.counter-declined') && q('.counter-result').textContent.includes('declined'), 'explicit rejection');
+    check(q('[data-status]').getBoundingClientRect().bottom < q('.counter-result').getBoundingClientRect().top, 'notice clears clock');
     check(q('.counter-result').getBoundingClientRect().bottom < q('.offer-box').getBoundingClientRect().top, 'notice clears original trade');
   `);
   await shot('rejected');
@@ -221,7 +234,7 @@ app.whenReady().then(async () => {
     check(q('[data-a=dev]:disabled').ariaDescription.includes('empty'), 'empty development deck');
   `);
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log('Colors, trading, guide, emotes, muting and affordability passed in Electron.');
+  console.log('Colors, trading, turn timer, guide, emotes, muting and affordability passed in Electron.');
   win.destroy();
   app.quit();
 }).catch(error => { console.error(error); app.exit(1); });

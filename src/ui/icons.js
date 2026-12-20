@@ -39,6 +39,22 @@ export function tilePosition(index) {
   return `${((index % 4) * 100) / 3}% ${(Math.floor(index / 4) * 100) / 3}%`;
 }
 
+export const hourglass = `<svg class="hourglass" viewBox="0 0 36 44" aria-hidden="true">
+  <path fill="#81451f" d="M3 4h4v36H3zm26 0h4v36h-4z"/>
+  <path stroke="#edb965" stroke-width="2" d="M4 5v34M30 5v34"/>
+  <path stroke="#ffe3a1" stroke-width="2" d="M2 9h5m21 0h5M2 35h5m21 0h5"/>
+  <path fill="#185061" stroke="#8ac4c4" stroke-width="1.6" d="M9 5c0 13 7 13 7 17s-7 4-7 17h18c0-13-7-13-7-17s7-4 7-17Z"/>
+  <g fill="currentColor">
+    <path class="sand-top" d="M10 9h16c-1 8-6 8-8 13-2-5-7-5-8-13Z"/>
+    <path class="sand-bottom" d="M10 37q1-7 8-11 7 4 8 11Z"/>
+    <path class="sand-stream" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 1" d="M18 21v15"/>
+  </g>
+  <path stroke="#fff7d6" stroke-width="1.6" fill="none" d="M11 8q0 5 3 8m-3 18q0-4 3-6"/>
+  <path fill="#9e602b" d="M1 2h34v3l-4 2H5L1 5ZM1 39l4-2h26l4 2v4H1Z"/>
+  <path fill="#ecae52" d="M4 1h28l3 3H1zM1 41l3-3h28l3 3Z"/>
+  <path stroke="#fff1b6" stroke-width="2" d="M4 2h21M4 39h21"/>
+</svg>`;
+
 export const crest = `<svg class="crest" viewBox="0 0 120 65" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
 <path d="M30 49a30 30 0 1 1 60 0M4 49h29m54 0h29M15 45h13m64 0h13M60 2v45M41 55h38m-33 5h28m-18 4h8"/>
 <path fill="currentColor" stroke="none" d="M58 14Q56 28 37 44l21-2ZM63 11Q82 28 83 44l-20-2q8-13 0-31M31 46q29 4 58-1l-10 8H41ZM61 1l17 5-17 2Z"/>

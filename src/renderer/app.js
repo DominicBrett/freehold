@@ -10,7 +10,7 @@ import {
   tradeRatios, playableDev, piecesLeft, publicVP, totalVP, describeSub, canAfford, hasTradePartner,
 } from '../game/rules.js';
 import { Directory, HostSession, ClientSession, TURN_TIMERS, DEFAULT_TURN_TIMER } from '../net/session.js';
-import { icon, crest, tilePosition } from '../ui/icons.js';
+import { icon, crest, hourglass, tilePosition } from '../ui/icons.js';
 import { actionEmblem } from '../ui/commands.js';
 import { portrait, AVATARS, AVATAR_COUNT } from '../ui/avatars.js';
 import { audio } from '../audio/audio.js';
@@ -20,6 +20,10 @@ const VERSION = '1.0.0';
 const $ = (sel, root = document) => root.querySelector(sel);
 const ui = $('#ui');
 const modalRoot = $('#modal-root');
+const turnClock = `<div class="turn-clock" data-clock role="timer" hidden>
+  ${hourglass}<div><small></small><b></b></div>
+  <span class="clock-track" aria-hidden="true"><i></i></span>
+</div>`;
 
 // --------------------------------------------------------------------------
 // helpers
@@ -64,10 +68,10 @@ function toast(text, { big = false, err = false, life = 2.6 } = {}) {
   return el;
 }
 
-function openModal(html, { onMount, dismissable = true, cls = 'parchment', wide = false, key = null } = {}) {
+function openModal(html, { onMount, dismissable = true, cls = 'parchment', wide = false, key = null, timed = false } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'modal-backdrop';
-  wrap.innerHTML = `<div class="modal ${cls} ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div>`;
+  wrap.innerHTML = `<div class="modal ${cls} ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${timed ? turnClock : ''}${html}</div>`;
   if (key) wrap.dataset.key = key;
   const origin = document.activeElement;
   const close = () => {
@@ -79,6 +83,7 @@ function openModal(html, { onMount, dismissable = true, cls = 'parchment', wide 
     wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) close(); });
   }
   modalRoot.appendChild(wrap);
+  if (timed) renderClock();
 
   wrap.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { audio.play('click'); close(); }));
   onMount && onMount(wrap.querySelector('.modal'), close);
@@ -725,9 +730,13 @@ function renderLobby() {
       ${s.isHost && i > 0 ? `<button class="btn danger small" data-kick="${i}" title="Remove">✕</button>` : ''}
     </div>`).join('');
   const empty = Math.max(0, L.max - L.seats.length);
+  const timer = L.turnTimer ? `${hourglass} ${L.turnTimer}s per turn` : 'No turn timer';
   seatsEl.innerHTML = `
     <div class="row"><h2 style="font-size:24px">${esc(L.name)}</h2></div>
-    <div class="row muted" style="font-size:13px">${L.locked ? '🔒 Password protected' : '🔓 Open lobby'} · ${L.winPoints} points to win${s.online !== false ? ` · ${L.turnTimer ? `⏱ ${L.turnTimer}s per turn` : 'No turn timer'}` : ''}</div>
+    <div class="lobby-details muted">
+      <span>${L.locked ? '🔒 Password protected' : '🔓 Open lobby'} · ${L.winPoints} points to win</span>
+      ${s.online !== false ? `<span class="lobby-clock">${timer}</span>` : ''}
+    </div>
     ${seatsHTML}
     ${Array.from({ length: empty }).map(() => `<div class="seat emptyseat">${s.isHost ? '<button class="btn secondary small" data-addbot>＋ Add bot</button>' : 'Waiting for player…'}</div>`).join('')}`;
   seatsEl.querySelector('[data-edit]')?.addEventListener('click', () => {
@@ -827,7 +836,12 @@ function showGame() {
         </button>
       </section>
       <div class="inspect panel hidden" data-inspect></div>
-      <div class="status" role="status" data-status></div>
+      <div class="turn-header">
+        <div class="status" data-status>
+          <div class="banner"><div role="status"></div>${turnClock}</div>
+        </div>
+        <div data-trade-result role="status"></div>
+      </div>
       <div class="dice-wrap hidden" data-dice>
         ${dieHTML('ivory')}${dieHTML('red')}
         <div class="dice-sum" data-dsum></div>
@@ -859,7 +873,6 @@ function showGame() {
         </div>
       </div>
       <div data-offer></div>
-      <div data-trade-result role="status"></div>
       <div data-hint></div>
       <div class="bottombar">
         <div class="hand panel" data-hand></div>
@@ -1255,24 +1268,37 @@ function updateStatus() {
       roadBuilding: 'Building roads' }[v.sub] || describeSub(v);
     sub = `${playerName(v, v.current)} · ${v.phase === 'setup' ? 'Setup' : 'Turn ' + v.turnNumber}`;
   }
-  el.innerHTML = `<div class="banner">${sub ? `<div class="sub"><span>${sub}</span></div>` : ''}<div>${main}</div></div><div class="turn-clock" data-clock hidden></div>`;
+  el.querySelector('[role="status"]').innerHTML = `${sub ? `<div class="sub"><span>${sub}</span></div>` : ''}<div>${main}</div>`;
   renderClock();
 }
 
-// Countdown for online turn timers. The host sends the time left; we count down locally.
+// Timed decisions can obscure the banner. Both readouts use the same host snapshot.
 function renderClock() {
-  const el = ui.querySelector('[data-clock]');
-  if (!el) return;
   const t = app.view?.timer;
-  if (!t || app.timerEnd == null || app.view.phase === 'ended') { el.hidden = true; return; }
-  const left = Math.max(0, Math.ceil((app.timerEnd - Date.now()) / 1000));
-  const mine = t.seats.includes(me());
-  el.hidden = false;
-  el.classList.toggle('urgent', left <= 10);
-  el.classList.toggle('mine', mine);
-  el.innerHTML = `<span class="emoji" aria-hidden="true">⏱</span> ${mine ? 'Your time' : 'Time left'} <b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b>`;
+  const mine = t?.seats.includes(me());
+  for (const el of document.querySelectorAll('[data-clock]')) {
+    el.hidden = !t || app.view.phase === 'ended';
+    if (el.hidden) continue;
+    el.classList.toggle('mine', mine);
+    el.querySelector('small').textContent = mine ? 'Your time' : 'Time left';
+  }
+  tickClock();
 }
-setInterval(renderClock, 250);
+
+function tickClock() {
+  if (!app.view?.timer || app.timerEnd == null) return;
+  const remaining = Math.max(0, app.timerEnd - Date.now());
+  const fraction = Math.min(1, remaining / app.view.timer.total);
+  const left = Math.ceil(remaining / 1000);
+  const time = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  for (const el of document.querySelectorAll('[data-clock]:not([hidden])')) {
+    el.style.setProperty('--remaining', fraction);
+    el.classList.toggle('urgent', left <= 10);
+    const value = el.querySelector('b');
+    if (value.textContent !== time) value.textContent = time;
+  }
+}
+setInterval(tickClock, 250);
 
 function updateBank() {
   const v = app.view;
@@ -1642,7 +1668,7 @@ function showTrade(incoming = null) {
   };
   closeKeyedModal('trade');
   openModal('<div data-body></div>', {
-    key: 'trade', wide: true,
+    key: 'trade', wide: true, timed: true,
     onMount: (m, close) => {
       const draw = () => {
         const v = app.view;
@@ -1786,12 +1812,14 @@ function playDevCard(type) {
     openModal(`<h2>${DEV_INFO.monopoly.icon} ${DEV_INFO.monopoly.name}</h2><p>Name a resource. Every other player gives you all of theirs.</p>
       <div class="res-picker" style="justify-content:center">${RESOURCES.map((r) => `<div class="rp click" data-r="${r}"><div class="ic">${resIcon(r)}</div><div class="n" style="font-size:12px">${RESOURCE_INFO[r].name}</div></div>`).join('')}</div>
       <div class="actions"><button class="btn secondary" data-close>Cancel</button></div>`, {
+      timed: true,
       onMount: (m, close) => m.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => { close(); app.session.act({ type: 'playDev', card: 'monopoly', resource: b.dataset.r }); })),
     });
   }
   if (type === 'yearOfPlenty') {
     const picks = [];
     openModal('<div data-body></div>', {
+      timed: true,
       onMount: (m, close) => {
         const draw = () => {
           m.querySelector('[data-body]').innerHTML = `<h2>${DEV_INFO.yearOfPlenty.icon} ${DEV_INFO.yearOfPlenty.name}</h2><p>Take any 2 resources from the bank. You may take the same one twice.</p>
@@ -1832,7 +1860,7 @@ function checkRequiredModals() {
 function showDiscard(need, key) {
   const sel = emptyHand();
   openModal('<div data-body></div>', {
-    key,
+    key, timed: true,
     dismissable: false,
     onMount: (m, close) => {
       const draw = () => {
@@ -1864,7 +1892,7 @@ function showSteal() {
       const p = v.players[t];
       return `<div class="steal-opt" data-t="${t}">${avatarHTML(p.avatar, p.color, 64)}<b>${esc(p.name)}</b><span>${icon('cards')} ${p.handCount} cards</span></div>`;
     }).join('')}</div>`, {
-    key: 'steal',
+    key: 'steal', timed: true,
     dismissable: false,
     onMount: (m, close) => m.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { close(); app.session.act({ type: 'steal', target: Number(b.dataset.t) }); })),
   });
