@@ -4,8 +4,8 @@ import { HostSession, ClientSession, PROTOCOL } from '../src/net/session.js';
 import { PLAYER_COLORS } from '../src/game/constants.js';
 
 // Keep both session implementations and replace only the network transport.
-async function table() {
-  const host = new HostSession({ online: false, profile: { name: 'Host', color: 'azure', avatar: 0 } });
+async function table(options = {}) {
+  const host = new HostSession({ online: false, profile: { name: 'Host', color: 'azure', avatar: 0 }, ...options });
   const inboxes = new Map();
   host.net = {};
   for (const channel of ['welcome', 'chat', 'emote', 'lobby', 'state', 'err', 'kick']) {
@@ -19,7 +19,7 @@ async function table() {
     const client = new ClientSession({ profile: { name: id } });
     const inbox = {};
     inboxes.set(id, inbox);
-    client.room = { onPeerLeave() {} };
+    client.room = { onPeerLeave() {}, leave() {} };
     client.net = {};
     for (const channel of Object.keys(host.net)) {
       client.net[channel] = [null, (receive) => { inbox[channel] = receive; }];
@@ -122,4 +122,158 @@ test('bots choose unused blue, red, orange and black pieces for every host color
     assert.equal(colors[0], color);
     assert.deepEqual(colors.slice(1), palette.filter(id => id !== color).slice(0, 3));
   }
+});
+
+// ---------------------------------------------------------------------------
+// Turn timer
+// ---------------------------------------------------------------------------
+async function timedTable(turnTimer = 60) {
+  const { host, join } = await table({ online: true, turnTimer });
+  let now = 1_000_000;
+  host.now = () => now;
+  host.scheduleBots = () => {};
+  const remote = await join('remote');
+  return { host, remote, advance: (ms) => { now += ms; } };
+}
+
+function playFrom(host, seat, sub = 'roll') {
+  Object.assign(host.state, { current: seat, phase: 'play', sub, turnNumber: 3, trade: null, discards: {} });
+  host.broadcastState();
+}
+
+test('an online host can start a game with only bots', () => {
+  const host = new HostSession({ online: true, profile: { name: 'Host', color: 'azure', avatar: 0 } });
+  host.scheduleBots = () => {};
+  host.addBot();
+  host.start();
+  assert.equal(host.state.players.length, 2);
+  assert.equal(host.state.players[1].isBot, true);
+  host.leave();
+});
+
+test('practice games never have a turn timer', () => {
+  const host = new HostSession({ online: false, turnTimer: 90, profile: { name: 'Host', color: 'azure', avatar: 0 } });
+  host.scheduleBots = () => {};
+  host.addBot();
+  assert.equal(host.lobby.turnTimer, 0);
+  host.setSettings({ turnTimer: 60 });
+  assert.equal(host.lobby.turnTimer, 0);
+  host.start();
+  assert.equal(host.view.timer, null);
+});
+
+test('online lobbies default to 90 seconds and only accept the offered lengths', () => {
+  const host = new HostSession({ online: true, profile: { name: 'Host', color: 'azure', avatar: 0 } });
+  assert.equal(host.lobby.turnTimer, 90);
+  host.setSettings({ turnTimer: 120 });
+  assert.equal(host.lobby.turnTimer, 120);
+  host.setSettings({ turnTimer: 0 });
+  assert.equal(host.lobby.turnTimer, 0);
+  host.setSettings({ turnTimer: 45 });
+  assert.equal(host.lobby.turnTimer, 0);
+});
+
+test('a timed-out player rolls and then ends their turn, without building', async () => {
+  const { host, remote, advance } = await timedTable(60);
+  host.start();
+  const seat = remote.mySeat;
+  playFrom(host, seat, 'roll');
+  assert.deepEqual(remote.view.timer.seats, [seat]);
+  assert.equal(remote.view.timer.total, 60000);
+  assert.equal(remote.view.timer.remaining, 60000);
+  advance(30000);
+  host.checkTimer();
+  assert.equal(host.state.sub, 'roll', 'not expired yet');
+  advance(31000);
+  host.checkTimer();
+  assert.notEqual(host.state.sub, 'roll');
+  const buildings = Object.keys(host.state.buildings).length;
+  for (let i = 0; i < 10 && host.state.current === seat; i++) host.checkTimer();
+  assert.notEqual(host.state.current, seat);
+  assert.equal(Object.keys(host.state.buildings).length, buildings);
+  assert.equal(host.chat.filter((m) => m.text === 'remote ran out of time.').length, 1);
+  host.leave();
+});
+
+test('a timed-out player cancels their own open offer before ending the turn', async () => {
+  const { host, remote, advance } = await timedTable(60);
+  host.start();
+  const seat = remote.mySeat;
+  playFrom(host, seat, 'main');
+  host.state.players[seat].hand.grain = 1;
+  host.state.bank.grain--;
+  remote.act({ type: 'offerTrade', give: { grain: 1 }, want: { clay: 1 } });
+  assert.ok(host.state.trade);
+  advance(61000);
+  host.checkTimer();
+  assert.equal(host.state.trade, null, 'the offer is withdrawn first');
+  assert.equal(host.state.current, seat, 'before the turn ends');
+  assert.equal(host.state.sub, 'main');
+  host.checkTimer();
+  assert.notEqual(host.state.current, seat);
+  assert.equal(host.state.players[seat].hand.grain, 1);
+  host.leave();
+});
+
+test('the turn clock pauses while players discard and then resumes', async () => {
+  const { host, remote, advance } = await timedTable(60);
+  host.start();
+  const seat = remote.mySeat;
+  playFrom(host, host.mySeat, 'roll');
+  advance(30000);
+  host.state.players[seat].hand.grain = 8;
+  host.state.bank.grain -= 8;
+  Object.assign(host.state, { sub: 'discard', discards: { [seat]: 4 }, dice: [3, 4] });
+  host.broadcastState();
+  assert.deepEqual(host.view.timer.seats, [seat]);
+  assert.equal(host.view.timer.remaining, 60000);
+  advance(61000);
+  host.checkTimer();
+  assert.equal(host.state.sub, 'moveRaider');
+  assert.equal(host.state.players[seat].hand.grain, 4);
+  assert.deepEqual(host.view.timer.seats, [host.mySeat]);
+  assert.equal(host.view.timer.remaining, 30000);
+  host.leave();
+});
+
+test('bots and disconnected players have no timer', async () => {
+  const { host, remote, advance } = await timedTable(60);
+  host.addBot();
+  host.start();
+  playFrom(host, 2, 'roll');
+  assert.equal(remote.view.timer, null);
+  playFrom(host, remote.mySeat, 'roll');
+  assert.ok(host.view.timer);
+  host.onPeerLeave('remote');
+  host.broadcastState();
+  assert.equal(host.view.timer, null);
+  advance(61000);
+  host.checkTimer();
+  assert.equal(host.state.sub, 'roll', 'the bot that took over is not forced by the clock');
+  host.leave();
+});
+
+test('turning the timer off removes the countdown', async () => {
+  const { host, remote } = await timedTable(0);
+  host.start();
+  playFrom(host, remote.mySeat, 'roll');
+  assert.equal(remote.view.timer, null);
+  assert.equal(host.view.timer, null);
+});
+
+test('a player who reconnects mid-turn gets back the time they had left', async () => {
+  const { host, remote, advance } = await timedTable(60);
+  host.start();
+  const seat = remote.mySeat;
+  playFrom(host, seat, 'main');
+  advance(50000);
+  host.onPeerLeave('remote');
+  advance(20000);
+  assert.equal(host.checkTimer(), false, 'the bot standing in is never forced');
+  await host.onHello({ v: PROTOCOL, token: 'remote', profile: remote.profile }, 'remote');
+  assert.equal(host.view.timer.remaining, 10000);
+  assert.equal(host.checkTimer(), false);
+  assert.equal(host.state.current, seat);
+  assert.equal(host.chat.some((m) => m.text.endsWith('ran out of time.')), false);
+  host.leave();
 });

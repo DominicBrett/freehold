@@ -9,7 +9,7 @@ import {
   validSettlementSpots, validRoadSpots, validCitySpots, validRaiderHexes, stealTargets,
   tradeRatios, playableDev, piecesLeft, publicVP, totalVP, describeSub, canAfford, hasTradePartner,
 } from '../game/rules.js';
-import { Directory, HostSession, ClientSession } from '../net/session.js';
+import { Directory, HostSession, ClientSession, TURN_TIMERS, DEFAULT_TURN_TIMER } from '../net/session.js';
 import { icon, crest, tilePosition } from '../ui/icons.js';
 import { actionEmblem } from '../ui/commands.js';
 import { portrait, AVATARS, AVATAR_COUNT } from '../ui/avatars.js';
@@ -586,9 +586,11 @@ function showHostDialog() {
     <div class="row" data-max>${[2, 3, 4].map((n) => `<button class="btn ${n === 4 ? '' : 'secondary'} small" data-v="${n}">${n}</button>`).join('')}</div>
     <label class="field">Points to win</label>
     <div class="row" data-vp>${[8, 10, 12].map((n) => `<button class="btn ${n === 10 ? '' : 'secondary'} small" data-v="${n}">${n}</button>`).join('')}</div>
+    <label class="field">Turn timer</label>
+    <div class="row" data-timer>${TURN_TIMERS.map((n) => `<button class="btn ${n === DEFAULT_TURN_TIMER ? '' : 'secondary'} small" data-v="${n}">${n ? `${n}s` : 'Off'}</button>`).join('')}</div>
     <div class="actions"><button class="btn secondary" data-close>Cancel</button><button class="btn" data-go>Create lobby</button></div>`, {
     onMount: (m, close) => {
-      let max = 4, vp = 10;
+      let max = 4, vp = 10, turnTimer = DEFAULT_TURN_TIMER;
       const group = (sel, set) => m.querySelectorAll(`${sel} button`).forEach((b) => (b.onclick = () => {
         m.querySelectorAll(`${sel} button`).forEach((x) => x.classList.add('secondary'));
         b.classList.remove('secondary');
@@ -596,11 +598,12 @@ function showHostDialog() {
       }));
       group('[data-max]', (v) => (max = v));
       group('[data-vp]', (v) => (vp = v));
+      group('[data-timer]', (v) => (turnTimer = v));
       m.querySelector('[data-go]').onclick = async () => {
         const name = m.querySelector('[data-name]').value.trim() || `${app.profile.name}'s island`;
         const pw = m.querySelector('[data-pw]').value;
         close();
-        const s = new HostSession({ profile: app.profile, name, password: pw, maxPlayers: max, winPoints: vp, online: true, directory: ensureDirectory() });
+        const s = new HostSession({ profile: app.profile, name, password: pw, maxPlayers: max, winPoints: vp, turnTimer, online: true, directory: ensureDirectory() });
         await s.open();
         attachSession(s);
       };
@@ -724,7 +727,7 @@ function renderLobby() {
   const empty = Math.max(0, L.max - L.seats.length);
   seatsEl.innerHTML = `
     <div class="row"><h2 style="font-size:24px">${esc(L.name)}</h2></div>
-    <div class="row muted" style="font-size:13px">${L.locked ? '🔒 Password protected' : '🔓 Open lobby'} · ${L.winPoints} points to win</div>
+    <div class="row muted" style="font-size:13px">${L.locked ? '🔒 Password protected' : '🔓 Open lobby'} · ${L.winPoints} points to win${s.online !== false ? ` · ${L.turnTimer ? `⏱ ${L.turnTimer}s per turn` : 'No turn timer'}` : ''}</div>
     ${seatsHTML}
     ${Array.from({ length: empty }).map(() => `<div class="seat emptyseat">${s.isHost ? '<button class="btn secondary small" data-addbot>＋ Add bot</button>' : 'Waiting for player…'}</div>`).join('')}`;
   seatsEl.querySelector('[data-edit]')?.addEventListener('click', () => {
@@ -1053,6 +1056,7 @@ function onState(view) {
   const first = !app.view;
   const prev = app.view;
   app.view = view;
+  app.timerEnd = view.timer ? Date.now() + view.timer.remaining : null;
   const needsAttention = view.phase === 'ended' || view.trade || view.sub === 'discard' ||
     (view.current === me() && prev?.current !== me());
   if (ui.querySelector('.hud.scenic') && needsAttention) ui.querySelector('[data-hide]').click();
@@ -1251,8 +1255,24 @@ function updateStatus() {
       roadBuilding: 'Building roads' }[v.sub] || describeSub(v);
     sub = `${playerName(v, v.current)} · ${v.phase === 'setup' ? 'Setup' : 'Turn ' + v.turnNumber}`;
   }
-  el.innerHTML = `<div class="banner">${sub ? `<div class="sub"><span>${sub}</span></div>` : ''}<div>${main}</div></div>`;
+  el.innerHTML = `<div class="banner">${sub ? `<div class="sub"><span>${sub}</span></div>` : ''}<div>${main}</div></div><div class="turn-clock" data-clock hidden></div>`;
+  renderClock();
 }
+
+// Countdown for online turn timers. The host sends the time left; we count down locally.
+function renderClock() {
+  const el = ui.querySelector('[data-clock]');
+  if (!el) return;
+  const t = app.view?.timer;
+  if (!t || app.timerEnd == null || app.view.phase === 'ended') { el.hidden = true; return; }
+  const left = Math.max(0, Math.ceil((app.timerEnd - Date.now()) / 1000));
+  const mine = t.seats.includes(me());
+  el.hidden = false;
+  el.classList.toggle('urgent', left <= 10);
+  el.classList.toggle('mine', mine);
+  el.innerHTML = `<span class="emoji" aria-hidden="true">⏱</span> ${mine ? 'Your time' : 'Time left'} <b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b>`;
+}
+setInterval(renderClock, 250);
 
 function updateBank() {
   const v = app.view;

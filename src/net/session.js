@@ -9,6 +9,11 @@ import { AVATAR_COUNT } from '../ui/avatars.js';
 export const APP_ID = 'freehold-hex-island-p2p-v1';
 export const PROTOCOL = 3;
 const BOT_NAMES = ['Bramble', 'Odessa', 'Fenwick', 'Marigold', 'Thatcher', 'Wren'];
+// Turn timer lengths in seconds; 0 means off.
+export const TURN_TIMERS = [0, 60, 90, 120];
+export const DEFAULT_TURN_TIMER = 90;
+const FORCED_STEP_DELAY = 600;
+const timerLength = (v) => (TURN_TIMERS.includes(Number(v)) ? Number(v) : 0);
 
 class Emitter {
   constructor() { this.handlers = {}; }
@@ -161,7 +166,7 @@ class BaseSession extends Emitter {
 // Host session: owns the authoritative game. Works fully offline for practice.
 // ---------------------------------------------------------------------------
 export class HostSession extends BaseSession {
-  constructor({ profile, name, password = '', maxPlayers = 4, online = true, directory = null, winPoints = 10 }) {
+  constructor({ profile, name, password = '', maxPlayers = 4, online = true, directory = null, winPoints = 10, turnTimer = DEFAULT_TURN_TIMER }) {
     super();
     this.online = online;
     this.directory = directory;
@@ -174,6 +179,8 @@ export class HostSession extends BaseSession {
       max: maxPlayers,
       seed: (rngSecure() * 2 ** 32) >>> 0,
       winPoints,
+      // Practice games against bots never have a timer.
+      turnTimer: online ? timerLength(turnTimer) : 0,
       started: false,
       seats: [],
     };
@@ -184,6 +191,8 @@ export class HostSession extends BaseSession {
     this.state = null;
     this.botMemos = {};
     this.botTimer = null;
+    this.now = () => Date.now();
+    this.resetClock();
   }
 
   get isHost() { return true; }
@@ -297,7 +306,8 @@ export class HostSession extends BaseSession {
       seat.connected = false;
       seat.peerId = null;
       this.systemChat(`${seat.profile.name} disconnected — a bot will play for them until they return.`);
-      this.scheduleBots();
+      // Re-broadcast so their turn clock goes away while the bot plays for them.
+      this.broadcastState();
     }
     this.broadcastLobby();
   }
@@ -341,11 +351,12 @@ export class HostSession extends BaseSession {
     this.broadcastLobby();
   }
 
-  setSettings({ name, max, winPoints }) {
+  setSettings({ name, max, winPoints, turnTimer }) {
     if (this.lobby.started) return;
     if (name) this.lobby.name = String(name).slice(0, 40);
     if (max) this.lobby.max = Math.max(this.lobby.seats.length, Math.min(4, max));
     if (winPoints) this.lobby.winPoints = Math.max(5, Math.min(15, winPoints | 0));
+    if (turnTimer !== undefined && this.online) this.lobby.turnTimer = timerLength(turnTimer);
     this.broadcastLobby();
   }
 
@@ -354,6 +365,7 @@ export class HostSession extends BaseSession {
     if (this.lobby.seats.length < 2) throw new Error('You need at least 2 players (add a bot!)');
     // shuffle seating so turn order is random
     this.lobby.started = true;
+    this.resetClock();
     this.state = createGame({
       players: this.lobby.seats.map((s) => ({ ...s.profile, isBot: s.kind === 'bot' })),
       board: this.lobby.board,
@@ -400,12 +412,120 @@ export class HostSession extends BaseSession {
 
   broadcastState() {
     if (!this.state) return;
+    const step = this.updateClock();
+    // Peers' clocks disagree, so send the time left rather than a deadline.
+    const timer = step ? { remaining: Math.max(0, step.deadline - this.now()), total: this.lobby.turnTimer * 1000, seats: step.seats } : null;
     this.lobby.seats.forEach((s, i) => {
-      if (s.kind === 'human' && s.peerId && s.peerId !== 'self') this.net?.state[0](redactFor(this.state, i), s.peerId);
+      if (s.kind === 'human' && s.peerId && s.peerId !== 'self') this.net?.state[0]({ ...redactFor(this.state, i), timer }, s.peerId);
     });
-    this.view = redactFor(this.state, this.mySeat);
+    this.view = { ...redactFor(this.state, this.mySeat), timer };
     this.emit('state', this.view);
+    this.scheduleTimer(step);
     this.scheduleBots();
+  }
+
+  // -------------------------------------------------------------------------
+  // Turn timer. One clock covers a player's whole turn (each setup placement
+  // gets its own); discards caused by a 7 get a separate clock while the turn
+  // clock is paused. Bots and disconnected players are never timed, and a
+  // player who reconnects mid-turn gets back the time they had left.
+  // -------------------------------------------------------------------------
+  resetClock() {
+    clearTimeout(this.clockTimer);
+    this.clockTimer = null;
+    this.turnClock = null; // { key, deadline, paused: ms left while discarding | null }
+    this.discardClock = null; // { key, deadline }
+    this.timedOutKey = null;
+  }
+
+  // Returns { key, deadline, seats } for the step the game is waiting on, or null when untimed.
+  updateClock() {
+    const s = this.state;
+    const total = this.lobby.turnTimer * 1000;
+    if (!s || !total || s.phase === 'ended') return null;
+    const now = this.now();
+    const timed = (i) => !this.isBotSeat(i);
+    const turnKey = `${s.phase}:${s.turnNumber}:${s.setupIndex}:${s.current}`;
+    if (this.turnClock?.key !== turnKey) this.turnClock = { key: turnKey, deadline: now + total, paused: null };
+    const tc = this.turnClock;
+    if (s.sub === 'discard') {
+      if (tc.paused == null) tc.paused = tc.deadline - now;
+      const key = `discard:${turnKey}`;
+      if (this.discardClock?.key !== key) this.discardClock = { key, deadline: now + total };
+      const seats = Object.keys(s.discards).map(Number).filter(timed);
+      return seats.length ? { key, deadline: this.discardClock.deadline, seats } : null;
+    }
+    // While a bot stands in for a disconnected player, their clock is paused too.
+    if (!timed(s.current)) {
+      if (tc.paused == null) tc.paused = tc.deadline - now;
+      return null;
+    }
+    if (tc.paused != null) {
+      tc.deadline = now + tc.paused;
+      tc.paused = null;
+    }
+    return { key: turnKey, deadline: tc.deadline, seats: [s.current] };
+  }
+
+  scheduleTimer(step) {
+    clearTimeout(this.clockTimer);
+    this.clockTimer = null;
+    if (!step) return;
+    const wait = step.deadline - this.now();
+    this.clockTimer = setTimeout(() => {
+      this.clockTimer = null;
+      this.checkTimer();
+    }, wait > 0 ? wait + 50 : FORCED_STEP_DELAY);
+    this.clockTimer.unref?.();
+  }
+
+  // When the clock has run out, make one forced step: only what keeps the game moving.
+  checkTimer() {
+    const step = this.updateClock();
+    if (!step) return false;
+    if (this.now() < step.deadline) {
+      this.scheduleTimer(step);
+      return false;
+    }
+    if (this.timedOutKey !== step.key) {
+      this.timedOutKey = step.key;
+      for (const seat of step.seats) this.systemChat(`${this.lobby.seats[seat].profile.name} ran out of time.`);
+    }
+    if (this.state.sub === 'discard') {
+      for (const seat of step.seats) {
+        if (!this.state.discards[seat]) continue;
+        this.forceStep(seat, botAction(this.state, seat, {}));
+      }
+    } else {
+      this.forceStep(this.state.current, this.forcedAction(this.state.current));
+    }
+    return true;
+  }
+
+  forcedAction(seat) {
+    const s = this.state;
+    if (s.sub === 'roll') return { type: 'roll' };
+    if (s.sub === 'main') return s.trade?.from === seat ? { type: 'cancelTrade' } : { type: 'endTurn' };
+    const allowed = {
+      setupSettlement: ['placeSettlement'], setupRoad: ['placeRoad'], moveRaider: ['moveRaider'],
+      steal: ['steal'], roadBuilding: ['placeRoad', 'endRoadBuilding'],
+    }[s.sub] || [];
+    const a = botAction(s, seat, {});
+    if (a && allowed.includes(a.type)) return a;
+    return s.sub === 'roadBuilding' ? { type: 'endRoadBuilding' } : null;
+  }
+
+  forceStep(seat, action) {
+    try {
+      if (!action) throw new RuleError('No forced move available');
+      this.apply(seat, action);
+    } catch (e) {
+      console.error('timed-out move failed', action, e);
+      const fallback = this.state.sub === 'roadBuilding' ? 'endRoadBuilding' : this.state.sub === 'main' ? 'endTurn' : null;
+      try { if (fallback && this.state.current === seat) this.apply(seat, { type: fallback }); } catch {}
+      // Keep retrying rather than leaving the game stuck.
+      this.scheduleTimer({ deadline: this.now() });
+    }
   }
 
   scheduleBots() {
@@ -502,6 +622,7 @@ export class HostSession extends BaseSession {
   leave() {
     clearTimeout(this.botTimer);
     this.botTimer = null;
+    this.resetClock();
     this.state = null;
     if (this.directory) this.directory.closeAdvert(this.lobby.id);
     if (this.net) this.net.kick[0]({ reason: 'The host closed the lobby.' });
