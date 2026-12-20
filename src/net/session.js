@@ -2,6 +2,7 @@
 import { joinRoom } from 'trystero';
 import { createGame, applyAction, redactFor, RuleError } from '../game/rules.js';
 import { botAction } from '../game/bot.js';
+import { banterFor } from '../game/banter.js';
 import { generateMap } from '../game/board.js';
 import { DEFAULT_COLORS, PLAYER_COLORS } from '../game/constants.js';
 import { AVATAR_COUNT } from '../ui/avatars.js';
@@ -191,6 +192,8 @@ export class HostSession extends BaseSession {
     this.state = null;
     this.botMemos = {};
     this.botTimer = null;
+    this.banterTimers = new Set();
+    this.lastBanter = {}; // kind -> last line said, so the same quip is not used twice running
     this.now = () => Date.now();
     this.resetClock();
   }
@@ -384,8 +387,36 @@ export class HostSession extends BaseSession {
 
   apply(seat, action) {
     if (!this.state) throw new RuleError('The game has not started');
+    const prev = this.state;
     this.state = applyAction(this.state, seat, action, rngSecure);
     this.broadcastState();
+    this.queueBanter(prev, this.state);
+  }
+
+  // Bot players remark in chat on thefts, discards, awards and the end of the game.
+  // Only real bot seats speak, never a bot standing in for a disconnected player.
+  queueBanter(prev, next) {
+    const lines = banterFor(prev, next, {
+      isBot: (i) => this.lobby.seats[i]?.kind === 'bot',
+      name: (i) => this.lobby.seats[i]?.profile.name || 'stranger',
+      pick: (kind, options) => {
+        const fresh = options.filter((l) => l !== this.lastBanter[kind]);
+        const line = fresh[Math.floor(rngSecure() * fresh.length)];
+        this.lastBanter[kind] = line;
+        return line;
+      },
+    });
+    const scale = this.botDelayScale ?? 1;
+    lines.forEach((line, k) => {
+      const t = setTimeout(() => {
+        this.banterTimers.delete(t);
+        const s = this.lobby.seats[line.seat];
+        if (!this.state || s?.kind !== 'bot') return;
+        this.pushChat({ seat: line.seat, name: s.profile.name, text: line.text });
+      }, (800 + 1400 * k) * scale);
+      t.unref?.();
+      this.banterTimers.add(t);
+    });
   }
 
   act(action) {
@@ -622,6 +653,8 @@ export class HostSession extends BaseSession {
   leave() {
     clearTimeout(this.botTimer);
     this.botTimer = null;
+    for (const t of this.banterTimers) clearTimeout(t);
+    this.banterTimers.clear();
     this.resetClock();
     this.state = null;
     if (this.directory) this.directory.closeAdvert(this.lobby.id);
