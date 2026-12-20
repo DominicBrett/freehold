@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { GEO, edgeBetween } from '../game/board.js';
-import { TOP, smooth, disposeGroup } from './geo.js';
+import { TOP, TAU, smooth, disposeGroup } from './geo.js';
 import { caravan } from './caravan.js';
+
+const roadSpeed = 0.153;
 
 // Keep going through cities during the search. Prefer a single through service
 // over two overlapping routes ending at the same intermediate city.
@@ -51,7 +53,8 @@ export function roadPoint(path, distance, buildings) {
   const center = GEO.vertices[path[v]],
     delta = d - v;
   const radius = buildings[path[v]]?.type === 'city' ? 0.281 : buildings[path[v]] ? 0.214 : 0;
-  const y = TOP + 0.025 + (radius ? 0.038 * (1 - smooth(radius - 0.045, radius + 0.065, Math.abs(delta))) : 0);
+  const y =
+    TOP + 0.025 + (radius ? 0.038 * (1 - smooth(radius - 0.045, radius + 0.065, Math.abs(delta))) : 0);
   const i = Math.min(end - 1, Math.floor(d));
   const a = GEO.vertices[path[i]],
     b = GEO.vertices[path[i + 1]];
@@ -90,15 +93,27 @@ function moveConvoy(convoy, path, buildings, distance) {
     if (offset === 0) horse = p;
     root.visible = d > 0 && d < end;
     if (!root.visible) continue;
+    const front = roadPoint(path, d + 0.065, buildings),
+      back = roadPoint(path, d - 0.065, buildings);
+    const slope = Math.atan2(front.y - back.y, 0.13);
+    const lateral = side ? side + 0.005 * Math.sin(d * 6 + offset * 18) : 0;
     // The cart pivots at the hitch while the horse steers around a bend.
     if (hitch) {
-      p.yaw = -Math.atan2(horse.z - p.z, horse.x - p.x);
-      root.rotation.z = Math.atan2(horse.y - p.y, offset);
+      const toward = -Math.atan2(horse.z - p.z, horse.x - p.x);
+      const turn = Math.atan2(Math.sin(toward - p.yaw), Math.cos(toward - p.yaw));
+      p.yaw += turn * 0.42;
+      member.pose(d, turn * 0.58);
+    } else {
+      const step = (TAU * d) / (stride * size);
+      const look = Math.sin(d * 8.1 + offset * 10);
+      member.pose(step, 1, side ? 0.13 + 0.11 * look : 0, {
+        time: d / roadSpeed,
+        look: (side ? 0.19 : 0.06) * look,
+      });
     }
-    root.rotation.y = p.yaw;
-    root.position.set(p.x + side * Math.sin(p.yaw), p.y, p.z + side * Math.cos(p.yaw));
+    root.rotation.set(0, p.yaw, slope, 'YXZ');
+    root.position.set(p.x + lateral * Math.sin(p.yaw), p.y, p.z + lateral * Math.cos(p.yaw));
     root.scale.setScalar(size * smooth(0, 0.15, Math.min(d, end - d)));
-    member.pose(d * stride, 1);
   }
   convoy.adjust?.();
 }
@@ -107,7 +122,11 @@ export class Traders {
   constructor(scene) {
     this.citiesOnly = false;
     this.group = new THREE.Group();
-    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, side: THREE.DoubleSide });
+    this.mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.86,
+      side: THREE.DoubleSide,
+    });
     scene.add(this.group);
     this.reset();
   }
@@ -173,7 +192,7 @@ export class Traders {
 
   update(dt) {
     for (const trip of this.trips) {
-      trip.distance += dt * 0.153;
+      trip.distance += dt * roadSpeed;
       if (trip.distance > trip.length + trip.gap + 0.86) {
         // Rotate destinations at a fork. Reuse both rigs on the way back.
         const occupied = new Set(this.trips.filter((t) => t !== trip).flatMap((t) => t.route.edges));

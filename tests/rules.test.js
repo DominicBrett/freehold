@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GEO, generateMap, makeRng, vertexHarbors } from '../src/game/board.js';
 import {
   createGame, applyAction, RuleError, longestRoadFor, totalVP, redactFor, tradeRatios,
-  validSettlementSpots, piecesUsed,
+  validSettlementSpots, piecesUsed, describeSub,
 } from '../src/game/rules.js';
 import { botAction } from '../src/game/bot.js';
 import { RESOURCES, TERRAIN_POOL, NUMBER_POOL, handTotal, DEV_DECK, DEV_INFO, isVPCard } from '../src/game/constants.js';
@@ -197,7 +197,7 @@ test('rolling 7 forces discards of half (rounded down) above 7 cards', () => {
   assert.equal(handTotal(s.players[1].hand), 5);
 });
 
-test('raider blocks production and steal takes one card', () => {
+test('the Robber blocks production and steals one card', () => {
   let s = setupGame();
   s.phase = 'play';
   s.current = 0;
@@ -207,17 +207,20 @@ test('raider blocks production and steal takes one card', () => {
   s.players[1].hand.wool = 1;
   s.sub = 'moveRaider';
   s.afterRaider = 'main';
+  assert.equal(describeSub(s), 'Move the Robber');
+  assert.match(DEV_INFO.knight.text, /Move the Robber/);
   s = applyAction(s, 0, { type: 'moveRaider', hex }, () => 0);
+  assert.ok(s.log.some(line => line.includes('moved the Robber')));
   // only one target -> automatic steal
   assert.equal(s.players[0].hand.wool, 1);
   assert.equal(s.players[1].hand.wool, 0);
   assert.equal(s.sub, 'main');
-  // production on 8 is blocked by the raider
+  // production on 8 is blocked by the Robber
   s.sub = 'roll';
   s = applyAction(s, 0, { type: 'roll' }, seqRng([0.5, 0.5])); // 4+4
   assert.equal(s.dice[0] + s.dice[1], 8);
   assert.equal(handTotal(s.players[1].hand), 0);
-  // move raider away and roll 8 again: city produces 2
+  // move the Robber away and roll 8 again to produce 2
   s.raider = s.board.hexes.findIndex((h) => h.terrain === 'desert');
   s.sub = 'roll';
   s = applyAction(s, 0, { type: 'roll' }, seqRng([0.5, 0.5]));

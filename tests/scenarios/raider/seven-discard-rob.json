@@ -1,5 +1,5 @@
 {
-  "name": "Rolling 7: discards, raider move and a forced steal",
+  "name": "Rolling 7: discards, Robber move and a forced steal",
   "game": { "players": 3, "seed": 1 },
   "setup": {
     "pieces": {
@@ -23,14 +23,14 @@
     { "expect": { "sub": "discard", "discards": { "$eq": { "0": 4 } }, "players.1.cards": 5 } },
     { "player": 0, "act": { "type": "discard", "resources": { "grain": 4 } } },
     { "expect": { "sub": "moveRaider" } },
-    { "act": { "type": "moveRaider", "hex": 9 }, "fails": "different tile", "note": "the raider starts on the desert (#9)" },
+    { "act": { "type": "moveRaider", "hex": 9 }, "fails": "different tile", "note": "the Robber starts on the desert (#9)" },
     { "act": { "type": "moveRaider", "hex": 13 } },
     { "expect": { "sub": "steal", "raider": 13 } },
     { "legal": { "types": ["steal"], "count": 2 } },
     { "act": { "type": "steal", "target": 2 }, "steal": "ore" },
     { "expect": { "sub": "main", "players.0.hand": { "grain": 4, "ore": 1 }, "players.2.hand": { "ore": 1 } } },
     { "act": "endTurn" },
-    { "act": "roll", "dice": 6, "note": "pasture 6 (#13) is blocked by the raider" },
+    { "act": "roll", "dice": 6, "note": "pasture 6 (#13) is blocked by the Robber" },
     { "expect": { "players.1.cards": 5, "players.2.cards": 1 } }
   ]
 }

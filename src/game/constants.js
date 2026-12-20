@@ -58,7 +58,7 @@ const VP_TEXT = 'One victory point. Reveal this card on your turn if, with it, y
 
 // kind: 'knight' | 'progress' | 'vp'
 export const DEV_INFO = {
-  knight: { name: 'Knight', kind: 'knight', count: 14, icon: '🛡️', text: 'Move the Raider. Steal one resource from the owner of a settlement or city adjacent to the Raider’s new hex.' },
+  knight: { name: 'Knight', kind: 'knight', count: 14, icon: '🛡️', text: 'Move the Robber. Steal one resource from the owner of a settlement or city adjacent to the Robber’s new hex.' },
   roadBuilding: { name: 'Road Building', kind: 'progress', count: 2, icon: '🛤️', text: 'Place two new roads as if you had just built them.' },
   yearOfPlenty: { name: 'Year of Plenty', kind: 'progress', count: 2, icon: '🌾', text: 'Take any two resources from the bank. They can be two of the same resource or two different resources.' },
   monopoly: { name: 'Monopoly', kind: 'progress', count: 2, icon: '⚖️', text: 'Announce one type of resource. All other players must give you all of their resources of that type.' },

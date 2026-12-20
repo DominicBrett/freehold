@@ -1,5 +1,5 @@
 {
-  "name": "Raider: a knight played before rolling, choosing between two victims, returns to the roll",
+  "name": "Robber: a knight played before rolling, choosing between two victims, returns to the roll",
   "game": { "players": 3, "seed": 1 },
   "setup": {
     "pieces": { "1": { "settlements": [29] }, "2": { "settlements": [42] } },

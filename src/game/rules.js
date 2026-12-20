@@ -581,7 +581,7 @@ const HANDLERS = {
       state.afterRaider = 'main';
       if (Object.keys(discards).length) {
         state.sub = 'discard';
-        log(state, `The Raider strikes! Players with more than 7 cards must discard half.`);
+        log(state, `The Robber strikes! Players with more than 7 cards must discard half.`);
       } else {
         state.sub = 'moveRaider';
       }
@@ -616,9 +616,9 @@ const HANDLERS = {
     requireSub(state, 'moveRaider');
     const hex = a.hex;
     if (!Number.isInteger(hex) || hex < 0 || hex >= GEO.hexes.length) fail('Invalid tile');
-    if (hex === state.raider) fail('The Raider must move to a different tile');
+    if (hex === state.raider) fail('The Robber must move to a different tile');
     state.raider = hex;
-    log(state, `${nm(state, p)} moved the Raider.`);
+    log(state, `${nm(state, p)} moved the Robber.`);
     ev(state, { type: 'raider', player: p, hex });
     const targets = stealTargets(state, p, hex);
     if (targets.length === 0) {
@@ -836,7 +836,7 @@ export function describeSub(state) {
     case 'roll': return 'Roll the dice';
     case 'main': return 'Trade & build';
     case 'discard': return 'Waiting for discards';
-    case 'moveRaider': return 'Move the Raider';
+    case 'moveRaider': return 'Move the Robber';
     case 'steal': return 'Choose a player to rob';
     case 'roadBuilding': return `Place ${state.freeRoads} free road${state.freeRoads === 1 ? '' : 's'}`;
     default: return '';

@@ -247,7 +247,7 @@ function showSettings() {
       </div>`).join('')}
     <h3 style="margin-top:14px">Graphics</h3>
     <div class="row" style="margin-top:8px">
-      <label><input type="radio" name="q" value="high" ${quality === 'high' ? 'checked' : ''}> High (soft shadows)</label>
+      <label><input type="radio" name="q" value="high" ${quality === 'high' ? 'checked' : ''}> High (cinematic lighting)</label>
       <label><input type="radio" name="q" value="low" ${quality === 'low' ? 'checked' : ''}> Performance (no shadows)</label>
     </div>
     <h3 style="margin-top:14px" id="road-traffic">Road traffic</h3>
@@ -291,15 +291,7 @@ function showSettings() {
 function applyQuality() {
   let q = 'high';
   try { q = localStorage.getItem('freehold.quality') || 'high'; } catch {}
-  const high = q === 'high';
-  board.renderer.shadowMap.enabled = high;
-  board.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 2) : 1);
-
-  board.scene.traverse((o) => {
-    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-    mats.forEach((m) => (m.needsUpdate = true));
-  });
-  board.resize();
+  board.setQuality(q === 'high');
 }
 
 function toggleFullscreen() {
@@ -331,9 +323,9 @@ function showRules() {
         <span class="e">${costHTML(COSTS.city)}</span><span><b>City</b> (2 VP): upgrades one of your settlements</span>
         <span class="e">${costHTML(COSTS.dev)}</span><span><b>Development card</b>: a random card from the deck</span>
       </div>
-      <h3>Rolling a 7: the Raider</h3>
+      <h3>Rolling a 7: the Robber</h3>
       <ul><li>Anyone holding more than 7 cards discards half of them, rounded down.</li>
-      <li>The roller moves the Raider to a new tile. That tile produces nothing until the Raider leaves.</li>
+      <li>The roller moves the Robber to a new tile. That tile produces nothing until the Robber leaves.</li>
       <li>The roller then steals 1 random card from a player with a building on that tile.</li></ul>
       <h3>Development cards (25)</h3>
       ${Object.entries(DEV_KINDS).map(([kind, k]) => `<p style="margin:8px 0 2px"><b>${k.name} cards: ${k.total} total</b></p>
@@ -918,14 +910,14 @@ function processEvents(view, prev) {
       case 'seven':
         setTimeout(() => {
           audio.play('seven');
-          toast(`<span class="emoji">🏴‍☠️</span> The Raider strikes!`, { big: true });
+          toast(`<span class="emoji">🏴‍☠️</span> The Robber strikes!`, { big: true });
         }, 900);
         break;
       case 'build':
         audio.play(e.what === 'city' ? 'city' : e.what === 'road' ? 'road' : 'settlement');
         break;
       case 'raider':
-        audio.play('raider');
+        audio.play('robber');
         break;
       case 'steal':
         audio.play('steal');
@@ -1051,7 +1043,7 @@ function updateStatus() {
     main = need ? `Discard ${need} cards` : 'Waiting for players to discard…';
     sub = Object.keys(v.discards).map((p) => playerName(v, Number(p))).join(', ');
   } else if (mine) {
-    main = { setupSettlement: 'Place your settlement', setupRoad: 'Place a road beside it', roll: 'Roll the dice', main: 'Trade and build', moveRaider: 'Move the Raider', steal: 'Choose who to rob', roadBuilding: `Place ${v.freeRoads} free road${v.freeRoads === 1 ? '' : 's'}` }[v.sub] || describeSub(v);
+    main = { setupSettlement: 'Place your settlement', setupRoad: 'Place a road beside it', roll: 'Roll the dice', main: 'Trade and build', moveRaider: 'Move the Robber', steal: 'Choose who to rob', roadBuilding: `Place ${v.freeRoads} free road${v.freeRoads === 1 ? '' : 's'}` }[v.sub] || describeSub(v);
     sub = v.phase === 'setup' ? `Setup · round ${v.setupIndex < v.players.length ? 1 : 2}` : `Turn ${v.turnNumber}`;
   } else {
     main = `${playerName(v, v.current)} — ${describeSub(v).toLowerCase()}`;
@@ -1255,7 +1247,7 @@ function updateHint() {
   const v = app.view;
   let text = '';
   if (app.buildMode && v.sub === 'main') text = `Click a glowing spot to build a ${app.buildMode}. Press <b>Esc</b> to cancel.`;
-  else if (v.current === me() && v.sub === 'moveRaider') text = 'Click a tile to move the Raider there.';
+  else if (v.current === me() && v.sub === 'moveRaider') text = 'Click a tile to move the Robber there.';
   else if (v.current === me() && (v.sub === 'setupSettlement')) text = 'Select a marked corner to found your settlement.';
   else if (v.current === me() && (v.sub === 'setupRoad' || v.sub === 'roadBuilding')) text = 'Select a marked edge to lay a road.';
   el.innerHTML = text ? `<div class="hint-bar panel">${text}</div>` : '';
@@ -1466,7 +1458,7 @@ function showDiscard(need, key) {
       const draw = () => {
         const hand = app.view.players[me()].hand;
         const n = handTotal(sel);
-        m.querySelector('[data-body]').innerHTML = `<h2>🏴‍☠️ The Raider strikes!</h2>
+        m.querySelector('[data-body]').innerHTML = `<h2>🏴‍☠️ The Robber strikes!</h2>
           <p class="discard-hint">You hold more than 7 cards. Choose <b>${need}</b> to discard (${n}/${need}).</p>
           <div class="res-picker" style="justify-content:center">${RESOURCES.map((r) => `
             <div class="rp ${sel[r] ? 'sel' : ''}"><div class="ic">${resIcon(r)}</div><div class="n">${sel[r]} / ${hand[r]}</div>

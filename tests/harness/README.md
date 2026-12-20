@@ -4,7 +4,7 @@ Tools for testing the game logic (`src/game/`) in specific situations without
 playing through a whole game. The harness drives the real rules engine, so it
 tests the logic the app runs. It can:
 
-- **Set up any position.** Pieces, hands, development cards, the raider, the bank
+- **Set up any position.** Pieces, hands, development cards, the Robber, the bank
   and the board can be set directly, with resources and cards conserved.
 - **Force luck.** Dice and steals can be fixed, so every step is deterministic.
 - **Check outcomes.** It asserts what is legal, what is rejected (and why) and what
@@ -39,7 +39,7 @@ so adding a scenario file adds a test. Scenarios are grouped by topic:
 |--------|--------|
 | `setup/` | Snake order, the distance rule, second-settlement resources, phase guards |
 | `building/` | Placement rules, blocking, piece supply limits |
-| `production/` | Settlement and city yields, the raider's block, bank shortages |
+| `production/` | Settlement and city yields, the Robber's block, bank shortages |
 | `raider/` | 7s, discard amounts, choosing victims, knights before the roll |
 | `awards/` | Grand Road (ties, cuts, transfers, forks) and Mightiest Guard |
 | `dev-cards/` | Timing, each progress card, edge cases, hidden information |
@@ -71,7 +71,7 @@ the setup to pin the terrain or numbers a scenario relies on.
 
 ```json
 {
-  "name": "Rolling 7: discards, raider move and a forced steal",
+  "name": "Rolling 7: discards, Robber move and a forced steal",
   "description": "optional",
   "game": { "players": 3, "seed": 1, "startingPlayer": 0, "winPoints": 10 },
   "setup": {

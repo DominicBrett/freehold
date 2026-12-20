@@ -1,5 +1,5 @@
 {
-  "name": "Winning: the third knight's Mightiest Guard ends the game before the raider moves",
+  "name": "Winning: the third knight's Mightiest Guard ends the game before the Robber moves",
   "game": { "players": 2, "seed": 1 },
   "setup": {
     "pieces": { "0": { "cities": [5, 53, 22], "settlements": [35, 40] } },

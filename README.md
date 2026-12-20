@@ -35,7 +35,7 @@ To uninstall, open **Settings → Apps** in Windows, find **FREEHOLD** and click
 - **W A S D** or the arrow keys move the camera around the island. Drag with the left mouse button to rotate, drag with the right to pan, and scroll to zoom. **Home** returns to the overview.
 - Press **H** or select the eye button for a scenic view without the HUD or tile labels. Press **H** again or **Esc** to return. The HUD also returns when your turn begins.
 - Hover over a marked settlement site to preview the neighboring resources, production numbers and harbor rate.
-- In **Settings**, select **Performance** to disable dynamic shadows and reduce resolution on high-density screens.
+- **High** graphics use soft shadows. On compatible GPUs they also add contact shadows, a glow around bright light, and distance haze. When you zoom in, the distant background softens. **Settings → Performance** skips those effects and limits the resolution on high-density screens.
 
 ### Features
 - **Online lobbies, peer to peer.** Host or browse lobbies and make them open or password protected. Players can also join by a 6-letter code. Peers find each other through public Nostr relays (via [Trystero](https://github.com/dmotz/trystero)), and the game traffic itself flows directly between players over encrypted WebRTC. No server needs to be run.
@@ -45,9 +45,9 @@ To uninstall, open **Settings → Apps** in Windows, find **FREEHOLD** and click
 - **Maps** are randomized from the standard 19-tile set. 6s and 8s are never adjacent, and there are 9 harbors (four 3:1 and five 2:1).
 - **Players** each get a unique portrait (16 to choose from) and colour, plus emotes and chat.
 - **Audio:** procedurally generated folk music and sound effects. Master, music and effects each have a volume slider and an on/off toggle, and the HUD has a quick mute button.
-- **Terrain and weather.** Textured meadows, clay pits, wheat fields, pine forests, snowy ridges and dunes meet a rocky shoreline with breaking waves. Cloud shadows drift across the island as windmills turn and kilns smoke.
-- **Wildlife.** Sheep wander and graze. Where meadows border forests, a bear occasionally hunts one sheep and the flock replenishes. Gulls circle the shore and flocks cross the island.
-- **Road traffic.** Horse-drawn wagons and cattle herders appear as soon as a continuous road connects two settlements or cities. They pass through intermediate towns and skip dead ends. Roads of different colors can form one route. To require city upgrades at both ends, choose **Settings → Road traffic → Upgraded cities only**.
+- **Terrain and weather.** Wind moves through fields of grain, pines and broadleaf trees. Worn tracks connect the meadows, clay terraces, snowy ridges and half-buried ruins. Waves break along rocky beaches and sunlight ripples across the shallows.
+- **Wildlife.** Sheep choose fresh grazing spots and scatter when a bear hunts from a neighbouring forest. The bones fade before a new sheep joins the flock. Once any player reaches 7 public victory points, two lambs join each wool pasture. Wildlife has no effect on production or scoring.
+- **Road traffic.** Horse-drawn wagons and cattle herders appear as soon as a continuous road connects two settlements or cities. They pass through intermediate towns and skip dead ends. The kerbs and two inset rows of paving show who owns each stretch. Roads of different colors can form one route. To require city upgrades at both ends, choose **Settings → Road traffic → Upgraded cities only**.
 - **Shipping.** A settlement or city on either end of a harbor adds a crane. Merchants furl their sails and exchange cargo at these piers. Patrol ships occasionally trade cannon fire farther offshore. Right-drag to pan out to the ships and press **Home** to return to the island.
 
 These animations run locally and leave resources, turn timing and scoring unchanged.

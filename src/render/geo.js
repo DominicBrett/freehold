@@ -112,6 +112,7 @@ export function disposeGroup(group, keep = new Set()) {
   const items = new Set();
   group.traverse((o) => {
     if (o.geometry && !o.isSprite) items.add(o.geometry);
+    if (o.customDepthMaterial) items.add(o.customDepthMaterial);
     if (o.material) {
       items.add(o.material);
       if (o.material.map) items.add(o.material.map);

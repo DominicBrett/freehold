@@ -1,5 +1,5 @@
 {
-  "name": "Raider: who discards on a 7 and how many (half, rounded down, above 7 cards)",
+  "name": "Robber: who discards on a 7 and how many (half, rounded down, above 7 cards)",
   "game": { "players": 4, "seed": 1 },
   "setup": {
     "hands": {

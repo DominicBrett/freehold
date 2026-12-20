@@ -6,7 +6,10 @@ import { GEO } from '../game/board.js';
 import { RESOURCES, TERRAIN, PLAYER_COLORS } from '../game/constants.js';
 import * as D from './geo.js';
 import { TOP as TILE_TOP, canvasTexture } from './geo.js';
-import { landscape } from './terrain.js';
+import { landscape, MILL } from './terrain.js';
+import { createOptics } from './optics.js';
+import { ocean } from './ocean.js';
+import { robber } from './robber.js';
 import { highway, town, pier, mill, furnace } from './pieces.js';
 import { Wildlife } from './life.js';
 import { Traders } from './trade.js';
@@ -42,7 +45,9 @@ const COAST = (() => {
       sum += raw[(i + k + COAST_N) % COAST_N] * wt;
       w += wt;
     }
-    out.push(Math.max(raw[i], sum / w) + COAST_MARGIN + 0.056 * Math.cos(i * 0.44) + 0.038 * Math.sin(i * 0.85));
+    out.push(
+      Math.max(raw[i], sum / w) + COAST_MARGIN + 0.056 * Math.cos(i * 0.44) + 0.038 * Math.sin(i * 0.85),
+    );
   }
   return out;
 })();
@@ -74,21 +79,41 @@ function disk(g, r, color) {
   g.fill();
 }
 
+function brass(g) {
+  const gradient = g.createLinearGradient(28, 13, 216, 235);
+  for (const [offset, color] of [
+    [0, '#926236'],
+    [0.24, '#fff0b4'],
+    [0.56, '#c98c49'],
+    [0.8, '#ffe5a1'],
+    [1, '#805029'],
+  ]) {
+    gradient.addColorStop(offset, color);
+  }
+  return gradient;
+}
+
 function numberTexture(n) {
   return canvasTexture(256, 256, (g) => {
     const hot = n === 6 || n === 8;
-    disk(g, 125, '#071922');
-    disk(g, 117, hot ? '#ffcf93' : '#eac88b');
-    disk(g, 109, hot ? '#972f22' : '#102832');
-    g.fillStyle = '#fff9e7';
+    const face = g.createRadialGradient(106, 67, 0, 128, 128, 118);
+    face.addColorStop(0, hot ? '#bc4531' : '#244654');
+    face.addColorStop(1, hot ? '#701a17' : '#071720');
+    disk(g, 126, '#061216');
+    disk(g, 118, brass(g));
+    disk(g, 108, face);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = 'bold 132px Georgia';
-    g.fillText(String(n), 128, 115);
+    g.font = 'bold 135px Georgia';
+    g.fillStyle = '#0009';
+    g.fillText(String(n), 128, 117);
+    g.fillStyle = '#fffbe8';
+    g.fillText(String(n), 128, 111);
+    g.fillStyle = '#ffe3a0';
     const pips = 6 - Math.abs(7 - n);
     for (let i = 0; i < pips; i++) {
       g.beginPath();
-      g.arc(128 + 25 * (i - (pips - 1) / 2), 194, 8, 0, Math.PI * 2);
+      g.arc(128 + 27 * (i - (pips - 1) / 2), 192, 9, 0, Math.PI * 2);
       g.fill();
     }
   });
@@ -98,8 +123,28 @@ const goods = new Image();
 goods.src = 'art/goods.png';
 function iconTexture(type, harbor = false) {
   const tex = canvasTexture(256, 256, (g) => {
-    disk(g, 125, '#e5c281');
-    disk(g, 116, '#0a222a');
+    if (harbor) {
+      // A shield silhouette distinguishes a trading rate from a dice roll.
+      g.beginPath();
+      g.moveTo(30, 28);
+      g.quadraticCurveTo(128, -6, 226, 28);
+      g.lineTo(226, 195);
+      g.quadraticCurveTo(222, 223, 128, 247);
+      g.quadraticCurveTo(34, 223, 30, 195);
+      g.closePath();
+      g.lineJoin = 'round';
+      g.strokeStyle = '#05181d';
+      g.lineWidth = 23;
+      g.stroke();
+      g.fillStyle = '#0b2027';
+      g.fill();
+      g.strokeStyle = brass(g);
+      g.lineWidth = 10;
+      g.stroke();
+    } else {
+      disk(g, 125, brass(g));
+      disk(g, 116, '#0a222a');
+    }
     const stamp = () => {
       const id = type === 'any' ? 6 : RESOURCES.indexOf(type);
       const w = goods.width / 4,
@@ -122,7 +167,7 @@ function iconTexture(type, harbor = false) {
       g.restore();
       if (harbor) {
         g.fillStyle = '#fff3cb';
-        g.font = 'bold 68px Segoe UI';
+        g.font = 'bold 77px Segoe UI';
         g.textAlign = 'center';
         g.fillText(type === 'any' ? '3:1' : '2:1', 128, 215);
       }
@@ -160,10 +205,11 @@ export class BoardView {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.94;
+    this.renderer.toneMappingExposure = 0.99;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
+    this.signs = new THREE.Scene();
     this.scene.background = canvasTexture(4, 512, (g, w, h) => {
       const grd = g.createLinearGradient(0, 0, 0, h);
       grd.addColorStop(0, '#4f8fd0');
@@ -179,7 +225,7 @@ export class BoardView {
     this.scene.environment = pmrem.fromScene(room, 0.04).texture;
     room.dispose();
     pmrem.dispose();
-    this.scene.environmentIntensity = 0.12;
+    this.scene.environmentIntensity = 0.08;
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
     this.camera.position.set(0, 11.5, 9.2);
@@ -192,11 +238,17 @@ export class BoardView {
     this.controls.maxPolarAngle = 1.17;
     this.controls.minPolarAngle = 0.15;
     this.controls.screenSpacePanning = false;
-    this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    this.controls.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: THREE.MOUSE.PAN,
+    };
     this.controls.addEventListener('change', () => this.clampPan());
 
     this.setupLights();
-    this.setupOcean();
+    this.time = { value: 0 };
+    this.ocean = ocean(COAST, this.time);
+    this.scene.add(this.ocean);
     this.groundMap = new THREE.TextureLoader().load('art/ground.png');
     this.groundMap.colorSpace = THREE.SRGBColorSpace;
     this.groundMap.anisotropy = 8;
@@ -224,7 +276,8 @@ export class BoardView {
     this.lastFrame = this.t0;
     this.materialCache = new Map();
     this.pieceGeometry = new Map();
-    this.buildRaider();
+    this.robber = robber(this.groundMap);
+    this.scene.add(this.robber);
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -251,6 +304,9 @@ export class BoardView {
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
+    // Bound supersampling on high-DPI displays.
+    const scale = Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(3200000 / (w * h))));
+    this.renderer.setPixelRatio(this.renderer.shadowMap.enabled ? scale : 1);
     this.renderer.setSize(w, h, false);
     const atOverview =
       this.overviewDistance && Math.abs(this.controls.getDistance() - this.overviewDistance) < 0.01;
@@ -260,10 +316,10 @@ export class BoardView {
   }
 
   setupLights() {
-    const hemi = new THREE.HemisphereLight('#dfefff', '#a37a56', 0.85);
+    const hemi = new THREE.HemisphereLight('#bad9ff', '#d4a37d', 0.74);
     this.scene.add(hemi);
-    const sun = new THREE.DirectionalLight('#ffe7be', 4.15);
-    sun.position.set(-10, 7.5, -5);
+    const sun = new THREE.DirectionalLight('#ffe6c0', 5.08);
+    sun.position.set(-9, 8.5, -4.5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
@@ -276,124 +332,25 @@ export class BoardView {
     sc.updateProjectionMatrix();
     sun.shadow.bias = -0.00007;
     sun.shadow.normalBias = 0.003;
-    sun.shadow.radius = 1.35;
+    sun.shadow.radius = 1.85;
     this.scene.add(sun);
     this.sun = sun;
-    const fill = new THREE.DirectionalLight('#9ec4ff', 0.35);
-    fill.position.set(6, 5, -8);
+    const fill = new THREE.DirectionalLight('#adcfff', 0.35);
+    fill.position.set(6, 4, 5);
     this.scene.add(fill);
   }
 
-  rippleMap() {
-    const rand = D.makeRand(721);
-    const data = Uint8Array.from({ length: 256 * 256 * 4 }, () => rand() * 256);
-    const tex = new THREE.DataTexture(data, 256, 256);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.generateMipmaps = true;
-    tex.magFilter = THREE.LinearFilter;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    tex.needsUpdate = true;
-    return tex;
-  }
-
-  setupOcean() {
-    const geo = new THREE.PlaneGeometry(160, 160, 220, 220);
-    geo.rotateX(-Math.PI / 2);
-    this.oceanUniforms = {
-      uTime: { value: 0 },
-      uRipples: { value: this.rippleMap() },
-      uFogColor: { value: new THREE.Color('#bcd8e6') },
-      uCam: { value: this.camera.position },
-      uCoast: { value: null },
-    };
-    const data = new Uint8Array(COAST_N * 4);
-    for (let i = 0; i < COAST_N; i++) {
-      const v = Math.round((COAST[i] / 8) * 255);
-      data[i * 4] = v;
-      data[i * 4 + 1] = v;
-      data[i * 4 + 2] = v;
-      data[i * 4 + 3] = 255;
+  setQuality(high) {
+    this.renderer.shadowMap.enabled = high;
+    if (high) this.optics ??= createOptics(this.renderer, this.camera, this.time);
+    else {
+      this.optics?.dispose();
+      this.optics = null;
     }
-    const coastTex = new THREE.DataTexture(data, COAST_N, 1, THREE.RGBAFormat);
-    coastTex.wrapS = THREE.RepeatWrapping;
-    coastTex.magFilter = THREE.LinearFilter;
-    coastTex.minFilter = THREE.LinearFilter;
-    coastTex.needsUpdate = true;
-    this.oceanUniforms.uCoast.value = coastTex;
-    const mat = new THREE.ShaderMaterial({
-      uniforms: this.oceanUniforms,
-      transparent: false,
-      vertexShader: /* glsl */ `
-        uniform float uTime;
-        varying vec3 vWorld;
-        varying vec3 vNormal;
-        float wave(vec2 p, vec2 d, float f, float s, float a) { return sin(dot(p, d) * f + uTime * s) * a; }
-        void main() {
-          vec3 p = position;
-          float dist = length(p.xz);
-          float calm = smoothstep(8.0, 14.0, dist);
-          float h = 0.0;
-          h += wave(p.xz, normalize(vec2(1.0, 0.3)), 0.9, 1.1, 0.07);
-          h += wave(p.xz, normalize(vec2(-0.4, 1.0)), 1.4, 1.5, 0.045);
-          h += wave(p.xz, normalize(vec2(0.7, -0.8)), 2.3, 2.1, 0.022);
-          h *= mix(0.13, 1.0, calm);
-          p.y = h;
-          float e = 0.05;
-          vec2 q = p.xz;
-          float hx = wave(q + vec2(e,0.), normalize(vec2(1.0, 0.3)), 0.9, 1.1, 0.07) + wave(q + vec2(e,0.), normalize(vec2(-0.4, 1.0)), 1.4, 1.5, 0.045);
-          float hz = wave(q + vec2(0.,e), normalize(vec2(1.0, 0.3)), 0.9, 1.1, 0.07) + wave(q + vec2(0.,e), normalize(vec2(-0.4, 1.0)), 1.4, 1.5, 0.045);
-          float h0 = wave(q, normalize(vec2(1.0, 0.3)), 0.9, 1.1, 0.07) + wave(q, normalize(vec2(-0.4, 1.0)), 1.4, 1.5, 0.045);
-          vNormal = normalize(vec3(-(hx - h0) / e, 1.0, -(hz - h0) / e));
-          vec4 world = modelMatrix * vec4(p, 1.0);
-          vWorld = world.xyz;
-          gl_Position = projectionMatrix * viewMatrix * world;
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        uniform vec3 uFogColor;
-        uniform vec3 uCam;
-        uniform sampler2D uCoast;
-        varying vec3 vWorld;
-        varying vec3 vNormal;
-        uniform sampler2D uRipples;
-        vec4 noiseAt(vec2 p) { return texture2D(uRipples,p/256.0) - 0.5; }
-        void main() {
-          vec2 p=vWorld.xz;
-          float ang=atan(p.y,p.x);
-          float coast=texture2D(uCoast,vec2((ang+3.14159265)/6.2831853+.001953125,.5)).r*8.;
-          float t=uTime;
-          vec4 broad=noiseAt(p*2.2+vec2(.27,-.3)*t);
-          vec4 ripples=noiseAt(p*vec2(8.,18.)+broad.rg*1.9-vec2(.6,1.1)*t);
-          vec4 fine=noiseAt(p*vec2(21.,47.)+ripples.rg*1.4+vec2(.8,1.7)*t);
-          float d=length(p)-coast+.15;
-          float depth=d+.49*broad.b+.31*ripples.a;
-          vec3 col=mix(vec3(.13,.58,.48),vec3(.007,.235,.264),smoothstep(-.15,.93,depth));
-          col=mix(col,vec3(.005,.069,.125),smoothstep(.4,3.8,depth));
-          col=mix(col,vec3(.003,.031,.072),smoothstep(3.,10.,depth));
-          vec2 slope=.19*broad.xy+.32*ripples.xy+.27*fine.xy;
-          vec3 n=normalize(vNormal+vec3(slope.x,0.,slope.y));
-          vec3 v=normalize(uCam-vWorld);
-          float fres=pow(1.-max(dot(n,v),0.),3.);
-          col=mix(col,vec3(.55,.79,.94),fres*.78);
-          col*=1.+.19*broad.z+.22*ripples.z+.18*fine.a;
-          // Long crests catch the sky, smaller facets reflect the sun.
-          float gloss=dot(n,normalize(vec3(-.38,.9,-.34)+v));
-          col+=vec3(.95,.92,.79)*(.095*pow(max(gloss,0.),64.)+.72*pow(max(gloss,0.),550.));
-          float foamNoise=ripples.r+fine.z+.6*broad.a;
-          float surf=abs(d-.047+.057*sin(t*1.55+ang*12.)+.09*foamNoise);
-          float foam=(1.-smoothstep(.035,.29,surf))*smoothstep(-.46,.29,foamNoise+.25);
-          float crest=sin(25.*d+2.3*t+broad.a*4.+ripples.b);
-          foam+=smoothstep(.72,1.,crest)*smoothstep(.18,.62,foamNoise)*(1.-smoothstep(.3,1.,d));
-          col=mix(col,vec3(.78,.96,.97),clamp(foam,0.,.94));
-          float fogF = smoothstep(26.0, 70.0, length(uCam - vWorld));
-          col = mix(col, uFogColor, fogF);
-          gl_FragColor = vec4(col, 1.0);
-          #include <colorspace_fragment>
-        }`,
+    this.scene.traverse((o) => {
+      if (o.material) o.material.needsUpdate = true;
     });
-    this.ocean = new THREE.Mesh(geo, mat);
-    this.ocean.position.y = 0;
-    this.scene.add(this.ocean);
+    this.resize();
   }
 
   setBoard(board) {
@@ -404,20 +361,13 @@ export class BoardView {
     this.animations = [];
     D.disposeGroup(this.fxGroup, new Set([this.smokeTex, ...(this.iconCache?.values() || [])]));
     D.disposeGroup(this.boardGroup, new Set([this.groundMap, this.smokeTex]));
+    D.disposeGroup(this.signs);
     this.animated = [];
     const rand = D.makeRand(board.seed);
     const statics = [];
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
     D.weather(mat, this.groundMap);
-    const surfaces = landscape(
-      this.boardGroup,
-      board,
-      rand,
-      coastRadius,
-      this.groundMap,
-      statics,
-      this.oceanUniforms.uTime,
-    );
+    const surfaces = landscape(this.boardGroup, board, rand, coastRadius, this.groundMap, statics, this.time);
     this.surfaces = surfaces;
     this.wildlife = new Wildlife(this.boardGroup, board, surfaces, (...args) => this.dust(...args));
     D.weather(this.wildlife.mat, this.groundMap);
@@ -433,14 +383,14 @@ export class BoardView {
     for (const h of GEO.hexes) {
       const { terrain, number } = board.hexes[h.id];
       if (number) {
-        const tok = label(numberTexture(number), 0.43, h.x, TILE_TOP + 0.13, h.y);
-        this.boardGroup.add(tok);
+        const tok = label(numberTexture(number), 0.46, h.x, TILE_TOP + 0.13, h.y);
+        this.signs.add(tok);
         this.labels.push(tok);
         this.tokenMeshes[h.id] = tok;
       }
       if (terrain === 'fields') {
-        const y = surfaces[h.id].height(0.44, -0.27);
-        this.animated.push(mill(this.boardGroup, statics, h.x + 0.44, y, h.y - 0.27, rand, mat));
+        const y = surfaces[h.id].height(MILL.x, MILL.z);
+        this.animated.push(mill(this.boardGroup, statics, h.x + MILL.x, y, h.y + MILL.z, rand, mat));
       }
       if (terrain === 'hills') {
         const x = h.x + 0.28,
@@ -458,16 +408,16 @@ export class BoardView {
       const dock = { x: h.x + Math.cos(ang) * 1.74, z: h.y + Math.sin(ang) * 1.74, ang };
       this.ports.push(terminal(this.boardGroup, mat, port.edge, dock));
       pier(statics, dock, [GEO.vertices[e.a], GEO.vertices[e.b]], rand);
-      const sign = label(iconTexture(port.type, true), 0.48, dock.x, 0.53, dock.z);
-      this.boardGroup.add(sign);
+      const sign = label(iconTexture(port.type, true), 0.57, dock.x, 0.59, dock.z);
+      this.signs.add(sign);
       this.labels.push(sign);
     }
     this.ports.sort((a, b) => a.angle - b.angle);
     this.boardGroup.add(D.model(statics, mat));
-    this.raider.visible = true;
-    // a fresh board always starts with the Raider on the Dunes
-    this.raiderHex = null;
-    this.moveRaider(
+    this.robber.visible = true;
+    // a fresh board always starts with the Robber on the Dunes
+    this.robberHex = null;
+    this.moveRobber(
       board.hexes.findIndex((t) => t.terrain === 'desert'),
       false,
     );
@@ -578,12 +528,14 @@ export class BoardView {
       port.setOwner(owner == null ? null : colorHex(colorOf(owner)));
     }
     this.traders.sync(state);
-    this.moveRaider(state.raider, this.animateNew);
+    this.wildlife.sync(state);
+    this.moveRobber(state.raider, this.animateNew);
     this.animateNew = true;
   }
 
   clearPieces() {
     this.traders.reset();
+    this.wildlife?.reset();
     for (const port of this.ports || []) port.setOwner(null);
     this.traffic.reset();
     for (const m of this.pieceMeshes.buildings.values()) this.piecesGroup.remove(m);
@@ -591,7 +543,7 @@ export class BoardView {
     this.pieceMeshes.buildings.clear();
     this.pieceMeshes.roads.clear();
     this.animateNew = false;
-    this.raiderHex = null;
+    this.robberHex = null;
   }
 
   dropIn(m) {
@@ -635,66 +587,33 @@ export class BoardView {
     }
   }
 
-  buildRaider() {
-    const rand = D.makeRand(7);
-    const g = new THREE.Group();
-    const robe = new THREE.Mesh(
-      D.finish([
-        D.paint(new THREE.ConeGeometry(0.13, 0.36, 30).translate(0, 0.18, 0), '#26232b', 0.06, rand),
-        D.paint(new THREE.SphereGeometry(0.085, 24, 16).translate(0, 0.38, 0), '#1c1a20', 0.06, rand),
-        D.paint(new THREE.ConeGeometry(0.075, 0.12, 26).translate(0, 0.47, -0.02), '#26232b', 0.06, rand),
-        D.paint(new THREE.TorusGeometry(0.1, 0.018, 8, 24).rotateX(Math.PI / 2).translate(0, 0.21, 0), '#6b3d24'),
-      ]),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
-    );
-    robe.castShadow = true;
-    g.add(robe);
-    const eyeMat = new THREE.MeshStandardMaterial({
-      color: '#ff5533',
-      emissive: '#ff3311',
-      emissiveIntensity: 2.5,
-    });
-    for (const dx of [-0.03, 0.03]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 4), eyeMat);
-      eye.position.set(dx, 0.39, 0.075);
-      g.add(eye);
-    }
-    const glow = new THREE.PointLight('#ff6a3a', 0.6, 1.2);
-    glow.position.set(0, 0.4, 0.15);
-    g.add(glow);
-    g.visible = false;
-    this.raider = g;
-    this.scene.add(g);
-    this.raiderHex = null;
-  }
-
-  raiderPos(hex) {
+  robberPos(hex) {
     const h = GEO.hexes[hex];
     return new THREE.Vector3(h.x + 0.315, this.surfaces[hex].height(0.315, 0.105), h.y + 0.105);
   }
 
-  moveRaider(hex, animate) {
+  moveRobber(hex, animate) {
     if (hex == null) return;
-    if (this.raiderHex === hex) return;
-    const prevHex = this.raiderHex;
-    this.raiderHex = hex;
-    const to = this.raiderPos(hex);
+    if (this.robberHex === hex) return;
+    const prevHex = this.robberHex;
+    this.robberHex = hex;
+    const to = this.robberPos(hex);
     this.tokenMeshes?.forEach((t, i) => {
       if (!t) return;
       t.material.color.set(i === hex ? '#7d7466' : '#ffffff');
     });
     if (!animate || prevHex == null) {
-      this.raider.position.copy(to);
+      this.robber.position.copy(to);
       return;
     }
-    const from = this.raider.position.clone();
+    const from = this.robber.position.clone();
     const start = performance.now();
     this.animations.push((now) => {
       const t = Math.min(1, (now - start) / 900);
       const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-      this.raider.position.lerpVectors(from, to, e);
-      this.raider.position.y += Math.sin(t * Math.PI) * 1.4;
-      this.raider.rotation.y = t * Math.PI * 2;
+      this.robber.position.lerpVectors(from, to, e);
+      this.robber.position.y += Math.sin(t * Math.PI) * 1.4;
+      this.robber.rotation.y = t * Math.PI * 2;
       if (t >= 1) {
         this.dust(to.x, TILE_TOP, to.z);
         return true;
@@ -842,7 +761,7 @@ export class BoardView {
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.3, 0.36, 40),
         new THREE.MeshBasicMaterial({
-          color: h.id === this.raiderHex ? '#ff6a4a' : '#fff3b0',
+          color: h.id === this.robberHex ? '#ff6a4a' : '#fff3b0',
           transparent: true,
           depthWrite: false,
         }),
@@ -931,8 +850,10 @@ export class BoardView {
   focusOverview(animated = true) {
     // Leave room for the roster and the journal on narrower displays.
     const width = this.canvas.clientWidth;
-    const side = THREE.MathUtils.clamp(width * 0.18, 235, 300) + THREE.MathUtils.clamp(width * 0.0125, 12, 26);
-    const fit = Math.max(1, (1.02 * this.canvas.clientHeight) / Math.max(1, width - 2 * side));
+    const side =
+      THREE.MathUtils.clamp(width * 0.18, 235, 300) + THREE.MathUtils.clamp(width * 0.0125, 12, 26);
+    const height = this.canvas.clientHeight;
+    const fit = Math.max(0.945, Math.min(1, 720 / height), (1.02 * height) / Math.max(1, width - 2 * side));
     const toPos = new THREE.Vector3(0, TILE_TOP + 11.5 * fit, 0.93 + 8.98 * fit);
     const toTarget = new THREE.Vector3(0, TILE_TOP, 0.93);
     this.overviewDistance = toPos.distanceTo(toTarget);
@@ -1010,10 +931,14 @@ export class BoardView {
   frame() {
     if (!this.running || !this.board) return;
     const now = performance.now();
+    // Electron keeps network timers active while minimized. Avoid paying
+    // for a full-rate board render while another window has focus.
+    if (!document.hasFocus() && now - this.lastFrame < 100) return;
     const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     const t = (now - this.t0) / 1000;
-    this.oceanUniforms.uTime.value = t;
+    this.time.value = t;
+    this.robber.userData.beacon.intensity = 0.118 + 0.021 * Math.sin(t * 10) + 0.014 * Math.sin(t * 21);
     this.traffic(t, dt, this.ports);
     this.wildlife?.update(t, dt);
     this.traders.update(dt);
@@ -1023,8 +948,8 @@ export class BoardView {
     this.animations = [];
     const keep = running.filter((fn) => !fn(now));
     this.animations = keep.concat(this.animations);
-    if (this.raider.visible && this.raiderHex != null && !this.animations.length) {
-      this.raider.position.y = this.surfaces[this.raiderHex].height(0.315, 0.105) + Math.sin(t * 2) * 0.012;
+    if (this.robber.visible && this.robberHex != null && !this.animations.length) {
+      this.robber.position.y = this.surfaces[this.robberHex].height(0.315, 0.105) + Math.sin(t * 2) * 0.012;
     }
     if (this.markerMat && !this.scenic) {
       this.markerMat.opacity = 0.89 + Math.sin(t * 3) * 0.1;
@@ -1037,10 +962,25 @@ export class BoardView {
     this.applyKeyboardPan(dt);
     this.controls.update();
     const distance = this.controls.getDistance();
-    for (const sign of this.labels) {
-      const size = sign.userData.size;
-      sign.scale.setScalar(size * THREE.MathUtils.clamp(distance / 9, 0.41, 1));
+    if (!this.scenic) {
+      this.camera.updateMatrixWorld();
+      const view = this.camera.matrixWorldInverse.elements;
+      const focal = 0.5 * this.canvas.clientHeight * this.camera.projectionMatrix.elements[5];
+      for (const sign of this.labels) {
+        const { x, y, z } = sign.position;
+        const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
+        // Retain readable far-side symbols while keeping the foreground clear.
+        const scale = THREE.MathUtils.clamp(depth / 9, 0.33, 1);
+        const floor = Math.min(1.34, (61 * depth) / focal);
+        sign.scale.setScalar(sign.userData.size * Math.max(scale, floor));
+      }
     }
-    this.renderer.render(this.scene, this.camera);
+    if (this.optics) this.optics.render(this.scene, distance);
+    else this.renderer.render(this.scene, this.camera);
+    if (!this.scenic) {
+      this.renderer.autoClear = false;
+      this.renderer.render(this.signs, this.camera);
+      this.renderer.autoClear = true;
+    }
   }
 }

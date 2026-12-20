@@ -385,7 +385,7 @@ class AudioEngine {
         [110, 116.5, 164.8].forEach((f) => this.tone(f, t, 1.4, { vol: 0.12, type: 'sawtooth', attack: 0.05 }));
         this.noise(t, 1.2, { vol: 0.25, freq: 120, q: 0.7, type: 'lowpass' });
         break;
-      case 'raider':
+      case 'robber':
         this.tone(200, t, 0.5, { vol: 0.15, slide: 90, type: 'sawtooth' });
         this.noise(t + 0.4, 0.3, { vol: 0.2, freq: 300, q: 1 });
         break;

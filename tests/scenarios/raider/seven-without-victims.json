@@ -1,5 +1,5 @@
 {
-  "name": "Raider: a 7 with no discards and no one to rob goes straight to building",
+  "name": "Robber: a 7 with no discards and no one to rob goes straight to building",
   "game": { "players": 3, "seed": 1 },
   "setup": {
     "pieces": { "0": { "settlements": [29] }, "1": { "settlements": [42] }, "2": { "settlements": [5] } },

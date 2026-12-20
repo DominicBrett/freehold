@@ -1,5 +1,5 @@
 {
-  "name": "Development cards cannot be played off-turn or during discards, raider moves or steals",
+  "name": "Development cards cannot be played off-turn or during discards, Robber moves or steals",
   "game": { "players": 3, "seed": 1 },
   "setup": {
     "pieces": { "1": { "settlements": [29] }, "2": { "settlements": [42] } },

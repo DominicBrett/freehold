@@ -5,6 +5,7 @@ import { GEO, edgeBetween, generateMap, makeRng } from '../src/game/board.js';
 import { applyAction, createGame, redactFor } from '../src/game/rules.js';
 import { Wildlife, huntingGrounds } from '../src/render/life.js';
 import { Traders, tradeRoutes, roadPoint } from '../src/render/trade.js';
+import { highway } from '../src/render/pieces.js';
 import { TOP } from '../src/render/geo.js';
 
 const roadsFor = (ids) => Object.fromEntries(ids.map((id) => [id, 0]));
@@ -193,6 +194,84 @@ test('only forest edges adjoining pasture can start a hunt', () => {
   }
 });
 
+test('the two inset courses on a highway carry the owner color', () => {
+  for (const team of ['#ff0000', '#0000ff']) {
+    const road = highway(team);
+    const { position, color } = road.attributes;
+    for (const side of [1, -1]) {
+      let stones = 0;
+      for (let i = 0; i < position.count; i++) {
+        const z = position.getZ(i) * side;
+        if (z < 0.038 || z > 0.062 || position.getY(i) < 0.02 || Math.abs(position.getX(i)) > 0.39) continue;
+        assert.equal(color.getY(i), 0);
+        assert.ok(team === '#ff0000' ? color.getX(i) > 0.9 : color.getZ(i) > 0.9);
+        stones++;
+      }
+      assert.ok(stones > 0);
+    }
+    road.dispose();
+  }
+});
+
+test('two lambs join every pasture once someone passes six public points', () => {
+  const board = generateMap(43);
+  const heights = GEO.hexes.map(() => ({ height: () => TOP }));
+  const wild = new Wildlife(new Group(), board, heights, assert.fail);
+  const state = { players: [{}, { vpCards: 2 }], buildings: {}, roads: {} };
+  for (const id of [1, 7, 18]) state.buildings[id] = { type: 'city', owner: 1 };
+  const counts = (expected) => {
+    assert.equal(wild.herds.size, board.hexes.filter((h) => h.terrain === 'pasture').length);
+    for (const flock of wild.herds.values()) {
+      assert.equal(flock.filter((a) => a.root.visible && a.young).length, expected);
+      assert.equal(flock.filter((a) => a.root.visible && !a.young).length, 5);
+    }
+  };
+  wild.sync(state);
+  counts(0);
+  state.buildings[23] = { type: 'settlement', owner: 1 };
+  const original = structuredClone(state);
+  wild.sync(state);
+  for (let i = 0; i < 80; i++) wild.update(i * 0.05, 0.05);
+  wild.sync(state);
+  counts(2);
+  for (const flock of wild.herds.values()) {
+    for (const a of flock.filter((a) => a.young)) {
+      assert.ok(a.root.scale.x > 0.5 && a.root.scale.x < a.dam.root.scale.x);
+    }
+  }
+  assert.deepEqual(state, original);
+  delete state.buildings[23];
+  wild.sync(state);
+  counts(2);
+  wild.reset();
+  counts(0);
+  state.longestRoad = 1;
+  wild.sync(state);
+  counts(2);
+});
+
+test('grazers stop independently, cross the meadow and stay clear of its edges', () => {
+  const board = generateMap(43);
+  const heights = GEO.hexes.map(() => ({ height: () => TOP }));
+  const wild = new Wildlife(new Group(), board, heights, assert.fail);
+  wild.nextHunt = Infinity;
+  const flock = wild.herds.get(14).filter((a) => !a.young);
+  const paused = new Set(),
+    crossed = new Set();
+  for (let i = 0; i < 700; i++) {
+    wild.update(i * 0.05, 0.05);
+    const moving = flock.some((a) => a.speed > 0.05);
+    for (const a of flock) {
+      const r = Math.hypot(a.x, a.z);
+      assert.ok(r < 0.63);
+      if (r < 0.28) crossed.add(a);
+      if (moving && a.graze > 0.7 && a.speed < 0.005) paused.add(a);
+    }
+  }
+  assert.equal(paused.size, 5);
+  assert.ok(crossed.size >= 2);
+});
+
 test('a hunt temporarily removes one sheep, retreats and leaves gameplay untouched', () => {
   const board = { seed: 23, hexes: GEO.hexes.map(() => ({ terrain: 'fields' })) };
   board.hexes[9].terrain = 'pasture';
@@ -218,12 +297,29 @@ test('a hunt temporarily removes one sheep, retreats and leaves gameplay untouch
   wild.nextHunt = 0;
   advance(1);
   assert.equal(wild.bear.root.visible, true);
-  advance(5);
+  const prey = wild.hunt.prey;
+  advance(2.75);
+  assert.ok(wild.bear.body.rotation.z > 0.45);
+  assert.equal(strikes, 0);
+  advance(1);
+  assert.equal(count(), 5);
+  assert.ok(prey.root.rotation.x > 1);
+  assert.equal(wild.bones.visible, false);
+  advance(1.25);
   assert.equal(count(), 4);
   assert.equal(strikes, 1);
+  assert.equal(wild.bones.visible, true);
+  assert.equal(wild.bones.material.opacity, 1);
   advance(5);
   assert.equal(wild.bear.root.visible, false);
-  advance(20);
+  advance(10);
+  assert.ok(wild.bones.material.opacity > 0 && wild.bones.material.opacity < 1);
+  advance(2);
+  assert.equal(wild.bones.visible, false);
+  assert.equal(count(), 4);
+  advance(3);
   assert.equal(count(), 5);
+  assert.equal(prey.root.rotation.x, 0);
+  assert.equal(strikes, 1);
   assert.deepEqual(original, board);
 });

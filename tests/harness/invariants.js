@@ -78,7 +78,7 @@ export function findViolations(s) {
 
   // Phase / turn bookkeeping
   if (!(s.current >= 0 && s.current < n)) bad(`current player ${s.current} out of range`);
-  if (!(s.raider >= 0 && s.raider < GEO.hexes.length)) bad(`raider on unknown hex ${s.raider}`);
+  if (!(s.raider >= 0 && s.raider < GEO.hexes.length)) bad(`Robber on unknown hex ${s.raider}`);
   if (!['setup', 'play', 'ended'].includes(s.phase)) bad(`unknown phase ${s.phase}`);
   if (s.phase !== 'ended' && !SUBS.includes(s.sub)) bad(`unknown sub-phase ${s.sub}`);
   if (s.phase === 'setup' && !['setupSettlement', 'setupRoad'].includes(s.sub)) bad(`setup phase with sub ${s.sub}`);

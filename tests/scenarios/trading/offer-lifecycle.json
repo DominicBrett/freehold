@@ -1,5 +1,5 @@
 {
-  "name": "Trading: re-offers, changed answers, cancelling, end of turn, and answering while the raider moves",
+  "name": "Trading: re-offers, changed answers, cancelling, end of turn, and answering while the Robber moves",
   "game": { "players": 3, "seed": 1 },
   "setup": {
     "dev": { "1": ["knight"] },
@@ -30,7 +30,7 @@
     { "act": "roll", "dice": 2 },
     { "act": { "type": "offerTrade", "give": { "ore": 1 }, "want": { "timber": 1 } } },
     { "act": { "type": "playDev", "card": "knight" } },
-    { "player": 0, "act": { "type": "respondTrade", "id": 4, "accept": true }, "note": "others may answer while the raider moves" },
+    { "player": 0, "act": { "type": "respondTrade", "id": 4, "accept": true }, "note": "others may answer while the Robber moves" },
     { "act": { "type": "confirmTrade", "id": 4, "with": 0 }, "fails": "cannot do that right now" },
     { "act": { "type": "moveRaider", "hex": 4 } },
     { "act": { "type": "confirmTrade", "id": 4, "with": 0 } },

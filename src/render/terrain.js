@@ -1,9 +1,18 @@
 import * as THREE from 'three';
 import { GEO } from '../game/board.js';
-import { TAU, TOP, smooth, canvasTexture, paint, column, box, finish, model } from './geo.js';
+import { TAU, TOP, smooth, paint, column, box, beam, finish, model } from './geo.js';
+import { vegetation } from './foliage.js';
 
 const materials = ['pasture', 'forest', 'fields', 'hills', 'mountains', 'desert'];
+export const MILL = { x: 0.37, z: -0.198 };
 const extent = (x, z) => Math.max(Math.abs(x) * 1.1547, Math.abs(z) + Math.abs(x) * 0.57735);
+
+// Reflect into the first quadrant to test the two nearest building sites.
+export function clearSite(x, z, radius) {
+  const dx = Math.abs(x),
+    dz = Math.abs(z);
+  return dx * dx + (dz - 1) ** 2 > radius ** 2 && (dx - Math.sqrt(0.75)) ** 2 + (dz - 0.5) ** 2 > radius ** 2;
+}
 
 // Ridged noise for erosion and smoother, longer waves for the dunes.
 function hills(x, z) {
@@ -15,31 +24,47 @@ function hills(x, z) {
   );
 }
 
-function surface(h, type, angle) {
+export function surface(h, type, angle) {
   const c = Math.cos(angle),
     s = Math.sin(angle);
   return (x, z) => {
     const u = x * c - z * s,
       v = x * s + z * c;
-    const edge = 1 - smooth(0.69, 0.89, extent(x, z));
+    const edge = 1 - smooth(0.65, 0.865, extent(x, z));
     const n = hills(x + h.x, z + h.y);
-    if (type === 'pasture') return TOP + edge * (0.018 + n * 0.015);
-    if (type === 'fields') return TOP + edge * (0.022 + 0.013 * n + 0.006 * Math.cos(82 * u));
-    if (type === 'forest') return TOP + edge * (0.06 + n * 0.066);
-    if (type === 'desert') return TOP + edge * (0.065 + 0.055 * Math.sin(16 * u + v * 3 + n * 0.9) + n * 0.016);
-    const mound = (a, b, r) => Math.max(0, 1 - Math.hypot(u - a, v - b) / r);
-    if (type === 'hills') {
-      const m = Math.max(mound(-0.39, 0.24, 0.57), mound(0.35, 0.3, 0.48) * 0.8, mound(0.14, -0.5, 0.34) * 0.6);
-      return TOP + edge * (0.035 + 0.042 * n + 0.29 * m + 0.026 * Math.sin(41 * m + n));
+    if (type === 'pasture') return TOP + edge * (0.036 + n * 0.032);
+    if (type === 'fields') return TOP + edge * (0.036 + 0.024 * n + 0.005 * Math.cos(82 * u));
+    if (type === 'forest') return TOP + edge * (0.076 + n * 0.071);
+    if (type === 'desert') {
+      const swell = 14 * u + 2.6 * Math.sin(v * 3 + u * 2) + n * 0.56;
+      return TOP + edge * (0.093 + 0.075 * Math.sin(swell) - 0.018 * Math.cos(2 * swell + 1) + n * 0.013);
     }
-    const ridges = Math.max(
-      mound(-0.38, 0.26, 0.57),
-      mound(0.12, 0.42, 0.51) * 0.82,
-      mound(0.48, 0.06, 0.42) * 0.65,
-      mound(-0.44, -0.25, 0.36) * 0.57,
+    // Distort the ridge line before carving transverse gullies. Keep a low
+    // apron for the kiln and a level entrance to the mine on the near side.
+    const a = u + 0.066 * n,
+      b = v + 0.055 * hills(v, u);
+    const mound = (cx, cz, r) => Math.max(0, 1 - Math.hypot(a - cx, b - cz) / r);
+    if (type === 'hills') {
+      const m = Math.max(
+        mound(-0.39, 0.24, 0.59),
+        mound(0.35, 0.3, 0.48) * 0.83,
+        mound(0.14, -0.5, 0.36) * 0.62,
+      );
+      const tier = Math.max(0, m * 5 + n * 0.28);
+      const clay = (Math.floor(tier) + smooth(0.25, 0.68, tier % 1)) * 0.058;
+      const yard = smooth(0.135, 0.26, Math.hypot(x - 0.28, z - 0.38));
+      return TOP + edge * (0.036 + yard * (0.023 * n + clay + 0.009 * hills(u * 3, v * 3)));
+    }
+    const ridge = Math.max(
+      mound(-0.35, 0.24, 0.65),
+      mound(0.12, 0.38, 0.58) * 0.82,
+      mound(0.47, 0.04, 0.47) * 0.65,
+      mound(-0.44, -0.24, 0.42) * 0.57,
     );
-    const crags = Math.abs(hills(2.6 * u, 1.85 * v)) + 0.48 * Math.abs(hills(5 * x, 6 * z));
-    return TOP + edge * (0.046 + n * 0.036 + (0.81 + 0.29 * n - 0.32 * crags) * ridges + 0.035 * crags);
+    const folds = Math.abs(hills(a * 1.74, b * 1.48)) + 0.46 * Math.abs(hills(a * 3.3, b * 2.2));
+    const spurs = (0.92 - 0.29 * folds + 0.11 * n) * ridge;
+    const apron = smooth(0.123, 0.244, Math.hypot(x, z - 0.58));
+    return TOP + edge * (0.043 + apron * (0.025 * n + spurs + 0.026 * hills(5 * u, 4 * v)));
   };
 }
 
@@ -52,7 +77,7 @@ function groundMesh(surfaces, radius, map, time) {
     colors = [],
     verge = [];
   function vertex(x, y, z, u, v, mat, shade, snow = 0, edge = 0) {
-    verge.push(edge);
+    verge.push(edge, mat);
     pos.push(x, y, z);
     uv.push(((mat % 3) + 0.5 + u * 0.455) / 3, (1.5 - Math.floor(mat / 3) - v * 0.455) / 2);
     colors.push(shade, shade, shade, snow);
@@ -60,7 +85,7 @@ function groundMesh(surfaces, radius, map, time) {
   for (const h of GEO.hexes) {
     const { height, angle, type } = surfaces[h.id];
     const mat = materials.indexOf(type),
-      N = mat === 4 ? 65 : 33;
+      N = mat === 4 ? 83 : mat === 3 ? 56 : 33;
     const c = Math.cos(angle),
       s = Math.sin(angle);
     // Triangular lattice with a single set of normals along each interior seam.
@@ -77,8 +102,8 @@ function groundMesh(surfaces, radius, map, time) {
           const z = ((a.y - h.y) * i + (b.y - a.y) * j) / N;
           const y = height(x, z),
             n = hills(h.x + x, h.y + z);
-          const snow = mat === 4 ? smooth(0.34, 0.48, y - TOP - 0.073 * n) : 0;
-          const shade = (mat === 0 ? 1.36 : mat === 3 ? 0.87 : 1.02) + 0.19 * n;
+          const snow = mat === 4 ? smooth(0.22, 0.585, y - TOP - 0.07 * n) : 0;
+          const shade = (mat === 0 ? 1.12 : mat === 3 ? 0.87 : mat === 2 ? 0.65 : 0.94) + 0.18 * n;
           const u = x * c - z * s;
           const furrow = mat === 2 ? 0.85 + 0.14 * Math.cos(u * 82) : 1;
           vertex(h.x + x, y, h.y + z, u, x * s + z * c, mat, shade * furrow, snow, i / N);
@@ -99,11 +124,11 @@ function groundMesh(surfaces, radius, map, time) {
         r = radius(a) - 1.1 + k * 0.05;
       const x = Math.cos(a) * r,
         z = Math.sin(a) * r;
-      const f = smooth(0.05, 0.33, (22 - k) * 0.05);
-      const y = TOP - 0.014 - 0.32 * (1 - f);
+      const rim = (22 - k) * 0.05;
+      const y = beachHeight(x, z, rim);
       const i = pos.length / 3,
         next = j === N - 1 ? i + 1 - N : i + 1;
-      vertex(x, y, z, x / 5.6, z / 5.6, 5, 0.61 + f * 0.3 + 0.06 * hills(x, z));
+      vertex(x, y, z, x / 5.6, z / 5.6, 5, 0.57 + y + 0.09 * hills(x, z), 0, -rim - 1);
       if (k) indices.push(i - N, next, i, i - N, next - N, next);
     }
   }
@@ -111,7 +136,7 @@ function groundMesh(surfaces, radius, map, time) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
-  g.setAttribute('verge', new THREE.Float32BufferAttribute(verge, 1));
+  g.setAttribute('verge', new THREE.Float32BufferAttribute(verge, 2));
   g.setIndex(indices);
   g.computeVertexNormals();
   const material = new THREE.MeshStandardMaterial({
@@ -119,20 +144,21 @@ function groundMesh(surfaces, radius, map, time) {
     vertexColors: true,
     roughness: 0.95,
     bumpMap: map,
-    bumpScale: 0.009,
+    bumpScale: 0.36,
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.clockTime = time;
-    const vars = 'varying vec3 ground;\n';
+    const vars = 'varying vec3 ground; varying vec3 profile;\n';
     shader.vertexShader =
       vars +
-      'attribute float verge;\n' +
+      'attribute vec2 verge;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
-      #include <begin_vertex>
-      ground=vec3(position.xz,verge);
-    `,
+        #include <begin_vertex>
+        ground = position;
+        profile = vec3(verge, normal.y);
+      `,
       );
     shader.fragmentShader =
       vars +
@@ -140,173 +166,211 @@ function groundMesh(surfaces, radius, map, time) {
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
-      // Short grasses feather the boundary without obscuring the building grid.
-      vec2 p=ground.xy;
-      vec2 detailUV=abs(fract(p*.88)-.5)*.92;
-      vec3 detail=texture2D(map, vec2(.019,.517)+detailUV*vec2(.65,1.)).rgb;
-      float margin=smoothstep(.81,.993,ground.z+.10*(detail.r-.18));
-      float line=smoothstep(.981,1.,ground.z);
-      vec3 base=diffuseColor.rgb*vColor.rgb;
-      base*=.84+.68*detail.g;
-      base=mix(base,vec3(.38,.34,.155)*(.71+detail.g),margin*.79);
-      diffuseColor.rgb=mix(base,vec3(.9,.94,.99),vColor.a)*(1.-.4*line);
-      float clouds=sin(p.x*1.3-clockTime*.16)+cos(p.y*1.8+clockTime*.07)+sin(dot(p,vec2(2.,1.5))-clockTime*.22);
-      diffuseColor.rgb*=1.-.23*smoothstep(.55,2.6,clouds);
-    `,
+        vec2 p = ground.xz;
+        vec2 hillsUV = abs(fract(p * .79) - .5);
+        vec3 grass = texture2D(map,vec2(.026,.53)+hillsUV*vec2(.54,.88)).rgb;
+        // Oblique projection keeps the stone grain on vertical cliff faces.
+        vec2 rockUV = abs(fract((p+ground.y*vec2(.52,-.94))*1.68)-.5);
+        vec3 rock = texture2D(map,vec2(.354,.026)+rockUV*vec2(.57,.88)).rgb;
+        float grit = rock.g - .195;
+        float noise = grass.g + .49 * grit;
+        float edge = profile.x;
+        float slope = profile.z;
+        float kind = floor(profile.y + .5);
+        vec3 base = diffuseColor.rgb * vColor.rgb;
+        base *= .84 + .54 * noise;
+        if (kind == 4.) {
+          base = mix(base, rock * vec3(.67,.75,.85), .63);
+          float snow = smoothstep(.21,.64, vColor.a + .69*(slope-.66) + grit*.96);
+          base = mix(base,vec3(.82,.89,.97) * (.97 + .61*grit), snow);
+        } else if (kind == 3.) {
+          float strata = sin(ground.y * 143. + noise*2.3 + sin(p.x*9.));
+          base = mix(base,rock*vec3(1.46,.57,.29),.23) * (1.+.11*strata+.33*grit);
+          base *= .78+.39*slope;
+        } else if (kind == 5.) {
+          base *= .95 + .052 * sin(247.*(vMapUv.x * 3. + .008 * sin(p.y*7.)) + noise);
+        }
+        vec3 moss = grass * vec3(.84,.71,.63) + rock * .16;
+        vec3 dust = vec3(.325,.22,.104) * (.84 + 1.24 * grit + .41 * noise);
+        if(edge >= 0.) {
+          // The same world-space grasses and earth meet across each seam.
+          float shoulder = smoothstep(.71,.955, edge + .24 * (noise-.26));
+          base = mix(base, moss, shoulder * (kind == 5. ? .54 : .9));
+          float track = smoothstep(.892,1.,edge + .091*(noise-.24));
+          base = mix(base,dust,track);
+          base *= 1. - .28*smoothstep(.98,1.,edge);
+        } else {
+          float meadow = smoothstep(.22,.46, -edge-1. + .36 * (noise-.23));
+          base = mix(base, moss, meadow);
+          base = mix(base, rock * vec3(1.,.88,.77), (1.-smoothstep(.32,.72,slope+.44*grit))*.94);
+          base *= .59 + .41 * smoothstep(.018,.16, ground.y + .02*noise);
+        }
+        diffuseColor.rgb = base;
+        float clouds=sin(p.x*1.3-clockTime*.16)+cos(p.y*1.8+clockTime*.07)+sin(dot(p,vec2(2.,1.5))-clockTime*.22);
+        diffuseColor.rgb *= 1.-.12*smoothstep(.55,2.6,clouds);
+      `,
       );
   };
   return model(g, material);
 }
 
-function foliageTexture(rand) {
-  return canvasTexture(256, 256, (g) => {
-    // Individual pine sprays with feathered edges. Different layers overlap in 3D.
-    g.lineCap = 'round';
-    for (let i = 0; i < 20; i++) {
-      const x = 128 + (rand() - 0.5) * 184,
-        y = 12 + rand() * 130;
-      g.beginPath();
-      g.moveTo(128, 249);
-      g.lineTo(x, y);
-      g.lineWidth = 5;
-      g.strokeStyle = '#888';
-      g.stroke();
-      for (let j = 0; j < 66; j++) {
-        const f = rand(),
-          light = Math.floor(130 + rand() * 75 + 40 * f);
-        const px = 128 + (x - 128) * f,
-          py = 249 + (y - 249) * f;
-        g.strokeStyle = 'rgb(' + light + ',' + light + ',' + light + ')';
-        g.beginPath();
-        g.moveTo(px, py);
-        g.lineTo(px + (rand() - 0.5) * 45, py - 4 - rand() * 17);
-        g.lineWidth = 2 + rand() * 4;
-        g.stroke();
-      }
-    }
-  });
-}
-
-function vegetation(rand) {
-  const verts = [],
-    colors = [],
-    uvs = [],
-    indices = [];
-  function spray(x, y, z, angle, width, reach, lift, color) {
-    const c = Math.cos(angle),
-      s = Math.sin(angle),
-      i = verts.length / 3;
-    for (const [side, f] of [
-      [-1, 0],
-      [1, 0],
-      [1, 1],
-      [-1, 1],
-    ]) {
-      const w = side * width * (f ? 1 : 0.43);
-      verts.push(x + reach * f * c - w * s, y + f * lift, z + reach * f * s + w * c);
-      const k = f ? 1.36 : 0.44;
-      colors.push(color.r * k, color.g * k, color.b * k);
-      uvs.push((side + 1) / 2, f);
-    }
-    indices.push(i, i + 2, i + 1, i, i + 3, i + 2);
-  }
-  return {
-    tree(parts, x, y, z, H) {
-      parts.push(column('#69412a', x, y + H * 0.39, z, H * 0.009, H * 0.043, H * 0.86, 7));
-      const color = new THREE.Color().setHSL(
-        0.24 + 0.14 * rand(),
-        0.36 + rand() * 0.28,
-        0.2 + 0.14 * rand(),
-        THREE.SRGBColorSpace,
-      );
-      for (let i = 0; i < 43; i++) {
-        const f = i / 43,
-          w = H * (0.32 - 0.25 * f) * (0.76 + rand() * 0.42);
-        const tint = color.clone().multiplyScalar(0.55 + f + rand() * 0.35);
-        spray(
-          x,
-          y + H * (0.27 + f * 0.7),
-          z,
-          2.4 * i + rand() * 0.5,
-          w * 0.66,
-          w,
-          H * (f * 0.19 - 0.11 + rand() * 0.11),
-          tint,
-        );
-      }
-    },
-    tuft(x, y, z, h, light) {
-      const c = new THREE.Color(light ? '#b9b83e' : '#799132');
-      for (let i = 0; i < 5; i++) spray(x, y, z, i * 2.4, h * 0.55, h * 0.61, h * (0.42 + rand() * 0.68), c);
-    },
-    mesh() {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-      g.setIndex(indices);
-      g.computeVertexNormals();
-      return model(
-        g,
-        new THREE.MeshStandardMaterial({
-          map: foliageTexture(rand),
-          vertexColors: true,
-          side: THREE.DoubleSide,
-          alphaTest: 0.42,
-          roughness: 1,
-        }),
-      );
-    },
-  };
+function beachHeight(x, z, rim) {
+  const rough = hills(x, z);
+  const shore = smooth(0.028, 0.432 + rough * 0.115, rim);
+  return TOP - 0.012 - (0.296 + 0.04 * rough) * (1 - shore);
 }
 
 function rocks(parts, rand, x, y, z, r, base) {
-  const g = new THREE.SphereGeometry(r, 12, 8);
+  const g = new THREE.IcosahedronGeometry(1, r > 0.09 ? 2 : r > 0.036 ? 1 : 0);
   const p = g.attributes.position;
+  const height = 0.57 + rand() * 0.54;
+  const angle = rand() * TAU;
   for (let i = 0; i < p.count; i++) {
-    const u = p.getX(i) / r,
-      v = p.getZ(i) / r,
-      t = p.getY(i) / r;
-    const d = 1 + 0.23 * hills(u * 0.38 + 1, v * 0.4 + t);
-    p.setXYZ(i, u * r * d, t * r * 0.78 * d, v * r * d * 0.76);
+    const u = p.getX(i),
+      v = p.getZ(i),
+      t = p.getY(i);
+    const d = 1 + 0.22 * hills(u * 0.35 + x, v * 0.39 + t * 0.73 + z);
+    const cap = Math.min(t, 0.68) + u * 0.11;
+    p.setXYZ(i, (u * d + 0.18 * t) * r, cap * r * height * (0.6 + 0.4 * d), v * r * d * 0.75);
   }
   g.computeVertexNormals();
-  parts.push(
-    paint(g, base, 0.12, rand)
-      .rotateY(rand() * TAU)
-      .translate(x, y, z),
-  );
+  const boulder = paint(g, base, 0.135, rand);
+  const tint = boulder.attributes.color;
+  for (let i = 0; i < p.count; i++) {
+    const wet = smooth(0.01, 0.16, y + p.getY(i));
+    const k = (0.44 + 0.56 * wet) * (1 + (p.getY(i) / r) * 0.42);
+    tint.setXYZ(i, tint.getX(i) * k, tint.getY(i) * k, tint.getZ(i) * k);
+  }
+  parts.push(boulder.rotateY(angle).translate(x, y, z));
 }
 
-function wheat(h, surface, rand, pos, colors) {
-  const { angle, height } = surface,
-    c = Math.cos(angle),
+function shoreline(parts, trees, radius, board, rand) {
+  // Leave both approaches to each landing clear.
+  const paths = board.harbors.flatMap(({ edge }) => {
+    const e = GEO.edges[edge],
+      h = GEO.hexes[e.hexes[0]];
+    const a = Math.atan2(e.y - h.y, e.x - h.x);
+    const dock = new THREE.Vector3(h.x + 1.74 * Math.cos(a), 0, h.y + 1.74 * Math.sin(a));
+    return [e.a, e.b].map((id) => {
+      const v = GEO.vertices[id];
+      return new THREE.Line3(dock, new THREE.Vector3(v.x, 0, v.y));
+    });
+  });
+  const coastalEdges = GEO.coastal.map((e) => {
+    const v = GEO.vertices[e.a],
+      w = GEO.vertices[e.b];
+    return new THREE.Line3(new THREE.Vector3(v.x, 0, v.y), new THREE.Vector3(w.x, 0, w.y));
+  });
+  const pt = new THREE.Vector3(),
+    nearest = new THREE.Vector3();
+  for (let j = 0; j < 83; j++) {
+    const start = rand() * TAU;
+    const outcrop = j % 3 === 0;
+    const stone = new THREE.Color('#65636a').lerp(new THREE.Color('#ab9171'), rand());
+    for (let i = 0; i < 13; i++) {
+      const a = start + (rand() - 0.5) * 0.144;
+      const rim = rand() * 0.48 - 0.064;
+      const r = radius(a) - rim;
+      const x = r * Math.cos(a),
+        z = r * Math.sin(a),
+        y = beachHeight(x, z, rim);
+      const size = 0.018 + rand() ** 2 * (outcrop ? 0.172 : 0.071);
+      pt.set(x, 0, z);
+      const footprint = y > 0.19 && i % 2 === 0 ? 0.112 : size;
+      if (
+        paths.some((path) => path.closestPointToPoint(pt, true, nearest).distanceTo(pt) < 0.092 + footprint)
+      )
+        continue;
+      if (
+        coastalEdges.some((edge) => {
+          const end = Math.min(edge.start.distanceTo(pt), edge.end.distanceTo(pt));
+          return (
+            end < 0.296 + footprint ||
+            edge.closestPointToPoint(pt, true, nearest).distanceTo(pt) < 0.103 + footprint
+          );
+        })
+      )
+        continue;
+      if (y > 0.19 && i % 2 === 0) {
+        if (outcrop) trees.bush(x, y - 0.01, z, 0.072 + rand() * 0.072, i % 4 ? '#9ea54a' : '#657830');
+        else trees.tuft(x, y - 0.005, z, 0.05 + rand() * 0.088, true);
+      } else {
+        rocks(parts, rand, x, Math.max(-0.036, y - size * 0.29), z, size, stone);
+      }
+    }
+  }
+}
+
+function ruins(parts, h, height, rand) {
+  // A fragment of an old sandstone colonnade, half buried in the dunes.
+  const sandstone = '#c58a57',
+    trim = '#dbaf77';
+  const base = Math.max(height(-0.46, -0.24), height(-0.18, -0.24));
+  for (const [x, z, top] of [
+    [-0.46, -0.24, 0.287],
+    [-0.18, -0.24, 0.287],
+    [-0.46, 0.037, 0.142],
+    [-0.46, 0.301, 0.084],
+  ]) {
+    const floor = height(x, z);
+    const y = top > 0.2 ? base : floor;
+    parts.push(
+      box(sandstone, x + h.x, floor - 0.049, z + h.y, 0.159, 0.158, 0.159),
+      column(trim, x + h.x, floor + 0.035, z + h.y, 0.062, 0.083, 0.021),
+    );
+    const count = Math.ceil((top + y - floor) / 0.057);
+    const step = (top + y - floor) / count;
+    for (let j = 0; j < count; j++) {
+      const tint = new THREE.Color(sandstone).multiplyScalar(0.88 + rand() * 0.23);
+      parts.push(column(tint, x + h.x, floor + (j + 0.5) * step, z + h.y, 0.052, 0.055, step, 10));
+    }
+    if (top > 0.2) {
+      parts.push(
+        column(trim, x + h.x, y + top, z + h.y, 0.083, 0.056, 0.04),
+        box(sandstone, x + h.x, y + top + 0.025, z + h.y, 0.162, 0.022, 0.162),
+      );
+    }
+  }
+  parts.push(
+    box(sandstone, h.x - 0.32, base + 0.359, h.y - 0.24, 0.459, 0.074, 0.131),
+    box(trim, h.x - 0.32, base + 0.403, h.y - 0.24, 0.478, 0.021, 0.15),
+  );
+  for (let i = 0; i < 7; i++) {
+    parts.push(box(trim, h.x - 0.501 + i * 0.06, base + 0.359, h.y - 0.173, 0.028, 0.052, 0.008));
+  }
+  for (let i = 0; i < 28; i++) {
+    const x = -0.35 + rand() * 0.42,
+      z = rand() * 0.5 - 0.058;
+    rocks(parts, rand, h.x + x, height(x, z), h.y + z, 0.016 + rand() * 0.039, sandstone);
+  }
+}
+
+function wheat(h, site, rand, trees) {
+  const { angle, height } = site;
+  const c = Math.cos(angle),
     s = Math.sin(angle);
   for (let row = -10; row <= 10; row++) {
-    for (let i = 0; i < 155; i++) {
-      const u = (row * TAU) / 82 + (rand() - 0.5) * 0.048,
-        v = rand() * 1.8 - 0.9;
+    const amber = new THREE.Color('#e69f2b').lerp(new THREE.Color('#ffce55'), rand());
+    for (let j = -21; j <= 21; j++) {
+      const u = (row * TAU) / 82 + (rand() - 0.5) * 0.026;
+      const v = (j + rand()) * 0.046;
       const x = u * c + v * s,
-        z = -u * s + v * c;
-      if (extent(x, z) > 0.88 || Math.abs(v + 0.16) < 0.032 || Math.hypot(x - 0.44, z + 0.27) < 0.16) continue;
-      const X = x + h.x,
-        Z = z + h.y,
-        y = height(x, z),
-        tip = y + 0.035 + rand() * 0.055;
-      const a = rand() * TAU,
-        dx = 0.009 * Math.cos(a),
-        dz = 0.009 * Math.sin(a);
-      pos.push(X - dx, y - 0.005, Z - dz, X + dx, y - 0.005, Z + dz, X + 0.014, tip, Z);
-      const light = 0.48 + 0.51 * rand();
-      colors.push(0.32, 0.13, 0.014, 0.56, 0.25, 0.024, 1.4, light, 0.19);
+        z = v * c - u * s;
+      if (
+        extent(x, z) > 0.795 + 0.04 * rand() ||
+        !clearSite(x, z, 0.338) ||
+        Math.abs(v + 0.16) < 0.044 ||
+        Math.hypot(x - MILL.x, z - MILL.z) < 0.173
+      )
+        continue;
+      const tint = amber.clone().multiplyScalar(0.83 + 0.34 * rand());
+      trees.grain(x + h.x, height(x, z), z + h.y, 0.095 + 0.034 * rand(), -angle, tint);
     }
   }
 }
 
 export function landscape(group, board, rand, radius, map, parts, time) {
-  const trees = vegetation(rand),
-    straw = [],
-    gold = [];
+  const trees = vegetation(rand, time);
   const surfaces = board.hexes.map(({ terrain: type }, id) => {
     const angle = type === 'mountains' ? Math.PI + (rand() - 0.5) * 2 : rand() * TAU;
     return { angle, type, height: surface(GEO.hexes[id], type, angle) };
@@ -317,76 +381,131 @@ export function landscape(group, board, rand, radius, map, parts, time) {
       { type, height } = site;
     const forest = type === 'forest',
       alpine = type === 'mountains';
-    if (type === 'fields') wheat(h, site, rand, straw, gold);
-    for (let i = 0; i < (forest ? 150 : 82); i++) {
+    if (type === 'fields') wheat(h, site, rand, trees);
+    if (type === 'desert') ruins(parts, h, height, rand);
+    for (let i = 0; i < (forest ? 147 : 105); i++) {
       const x = rand() * 1.7 - 0.85,
         z = rand() * 1.86 - 0.93;
-      if (extent(x, z) > 0.86) continue;
+      const dist = extent(x, z);
+      if (dist > 0.828 || !clearSite(x, z, 0.31) || Math.hypot(x - 0.315, z - 0.105) < 0.117) continue;
       const X = h.x + x,
         Z = h.y + z,
         y = height(x, z);
-      if (forest && Math.hypot(x, z) > 0.23 && i < 117) trees.tree(parts, X, y, Z, 0.21 + rand() * 0.31);
-      else if (alpine && y < 0.43 && i % 4 === 0) trees.tree(parts, X, y, Z, 0.1 + rand() * 0.17);
-      else if (type === 'pasture' && Math.hypot(x, z) > 0.68) trees.tuft(X, y, Z, 0.035 + rand() * 0.075, true);
-      else if ((alpine || type === 'hills' || forest) && i < 53) {
-        const size = 0.024 + rand() * 0.065;
-        const granite = new THREE.Color('#77746b').lerp(new THREE.Color('#edf2fc'), smooth(0.55, 0.73, y));
-        rocks(parts, rand, X, y - size * 0.36, Z, size, alpine ? granite : forest ? '#706953' : '#bf6947');
-      } else if (type === 'hills' || (type === 'desert' && i % 6 === 0))
-        trees.tuft(X, y, Z, 0.055 + rand() * 0.055, true);
+      const trail = Math.abs(z - 0.045 * Math.cos(x * 6)) < 0.085;
+      if (forest && !trail && Math.hypot(x, z) > 0.18 && i < 112) {
+        const size = (0.23 + rand() * 0.34) * (1 - 0.43 * smooth(0.63, 0.89, dist));
+        if (i % 5 === 0) trees.oak(parts, X, y, Z, size * 0.87, i % 3 ? '#95a93e' : '#c68a31');
+        else trees.tree(parts, X, y, Z, size);
+      } else if (alpine && y < 0.43 && i % 2 === 0 && !(z > 0.35 && Math.abs(x) < 0.18)) {
+        trees.tree(parts, X, y, Z, 0.117 + rand() * 0.175);
+      } else if ((alpine || type === 'hills' || forest) && i < 63 && y < 0.53) {
+        const size = 0.013 + rand() ** 2 * 0.055;
+        rocks(parts, rand, X, y - size * 0.37, Z, size, alpine ? '#7f8585' : forest ? '#796450' : '#c47c4b');
+      } else if (type === 'hills' && dist > 0.58 && i % 3 === 0) {
+        trees.bush(X, y, Z, 0.047 + rand() * 0.06, i % 2 ? '#a3a44c' : '#85954e');
+      } else if ((type === 'desert' && i % 7 === 0) || (dist > 0.72 && !forest)) {
+        trees.tuft(X, y, Z, 0.034 + rand() * 0.053, true);
+      }
+    }
+    // Dotted hedges skirt field lanes, leaving room for the roads and square.
+    if (type === 'pasture' || type === 'fields') {
+      const sign = h.id % 2 ? 1 : -1;
+      const dz = 0.26 * (rand() - 0.5);
+      if (type === 'pasture') {
+        trees.oak(
+          parts,
+          sign * 0.68 + h.x,
+          height(sign * 0.68, dz),
+          h.y + dz,
+          0.38 + rand() * 0.08,
+          '#95a338',
+        );
+      } else {
+        for (let j = 0; j < 3; j++) {
+          const z = dz + 0.108 * (j - 1);
+          trees.tree(parts, h.x - 0.68, height(-0.68, z), z + h.y, 0.23 + 0.16 * rand(), 0.52);
+        }
+      }
+      for (let j = 0; j < 17; j++) {
+        const x = (type === 'pasture' ? sign : -1) * (0.67 + 0.07 * rand()),
+          z = dz + 0.58 * (rand() - 0.45);
+        if (clearSite(x, z, 0.32))
+          trees.bush(h.x + x, height(x, z), h.y + z, 0.044 + 0.054 * rand(), j % 2 ? '#78963d' : '#a49338');
+      }
     }
     if (type === 'pasture') {
-      // Clumps of clover and wildflowers in the long grass.
-      for (let i = 0; i < 28; i++) {
-        const a = rand() * TAU,
-          radius = 0.27 + rand() * 0.47;
-        const x = Math.cos(a) * radius,
-          z = Math.sin(a) * radius;
-        const light = i % 3 === 0;
-        for (let j = 0; j < 6; j++) {
-          const dx = x + (rand() - 0.5) * 0.11,
-            dz = z + (rand() - 0.5) * 0.11;
-          const X = h.x + dx,
-            Z = h.y + dz,
-            y = height(dx, dz);
-          trees.tuft(X, y, Z, 0.025 + rand() * 0.025, light);
-          if (j % 2 === 0)
-            parts.push(column(light ? '#ffdc58' : '#fffdea', X, y + 0.032, Z, 0.011, 0.005, 0.009, 6));
+      // Taller grass and wildflowers grow in drifts among the short pasture.
+      for (let i = 0; i < 820; i++) {
+        const x = rand() * 1.6 - 0.8,
+          z = rand() * 1.84 - 0.92;
+        if (extent(x, z) > 0.85 || !clearSite(x, z, 0.31)) continue;
+        const n = hills(h.x + x, h.y + z);
+        const light = n > 0.34;
+        const size = 0.018 + 0.024 * (n + 0.85) + rand() * 0.015;
+        trees.tuft(h.x + x, height(x, z), h.y + z, size, light);
+        if (i % 4 === 0 && n > 0) {
+          const tint = light ? '#ffcc4a' : i % 12 ? '#fff7e4' : '#dc522c';
+          for (let j = 0; j < 3; j++) {
+            const dx = x + (rand() - 0.5) * 0.054,
+              dz = z + (rand() - 0.5) * 0.054;
+            parts.push(
+              column(tint, h.x + dx, height(dx, dz) + size * 0.77, h.y + dz, 0.007, 0.003, 0.006, 5),
+            );
+          }
         }
       }
       for (const side of [-1, 1]) {
         for (let j = -2; j <= 2; j++)
-          parts.push(box('#72452c', h.x + j * 0.127, TOP + 0.047, h.y + side * 0.718, 0.019, 0.11, 0.019));
-        for (const dy of [0.038, 0.079])
-          parts.push(box('#b1814c', h.x, TOP + dy, h.y + side * 0.718, 0.54, 0.014, 0.014));
+          parts.push(box('#72452c', h.x + j * 0.127, TOP + 0.056, h.y + side * 0.662, 0.019, 0.13, 0.019));
+        for (const dy of [0.068, 0.103])
+          parts.push(box('#b1814c', h.x, TOP + dy, h.y + side * 0.662, 0.54, 0.014, 0.014));
       }
     }
     if (alpine) {
+      // Bed the pit entrance into a bank of broken granite.
+      for (let i = 0; i < 22; i++) {
+        const dx = (rand() - 0.5) * 0.36,
+          dz = 0.36 + rand() * 0.097;
+        const y = Math.max(height(dx, dz), height(0, 0.52) + 0.072);
+        rocks(parts, rand, h.x + dx, y, h.y + dz, 0.08 + rand() * 0.039, '#757678');
+      }
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 6; i++) {
+          const dx = side * (0.146 + rand() * 0.015),
+            dz = 0.49 + rand() * 0.1;
+          rocks(
+            parts,
+            rand,
+            h.x + dx,
+            height(dx, dz) + i * 0.012,
+            h.y + dz,
+            0.052 + rand() * 0.015,
+            '#67676b',
+          );
+        }
+      }
       const mouth = [
-        box('#241e1e', 0, 0.055, 0, 0.147, 0.13, 0.14),
-        box('#ae7e4b', 0, 0.13, 0.078, 0.194, 0.026, 0.035),
+        box('#160f10', 0, 0.068, 0, 0.147, 0.148, 0.14),
+        box('#ae7e4b', 0, 0.141, 0.078, 0.212, 0.026, 0.042),
+        box('#573c29', 0, 0.129, 0.042, 0.17, 0.015, 0.069),
       ];
-      for (const side of [-1, 1]) mouth.push(box('#77492e', side * 0.07, 0.06, 0.078, 0.02, 0.13, 0.035));
-      for (let i = 0; i < 5; i++) mouth.push(box('#99633d', 0, 0.006, 0.1 + i * 0.045, 0.13, 0.009, 0.018));
-      for (const k of [-1, 1]) mouth.push(box('#454349', 0.041 * k, 0.014, 0.18, 0.009, 0.01, 0.24));
-      parts.push(finish(mouth).translate(h.x, height(0, 0.52) - 0.012, h.y + 0.52));
+      for (const side of [-1, 1]) {
+        mouth.push(
+          box('#77492e', side * 0.073, 0.06, 0.078, 0.026, 0.16, 0.036),
+          beam('#906039', [side * 0.077, 0.075, 0.095], [side * 0.031, 0.133, 0.095], 0.01),
+          box('#3d3431', side * 0.073, 0.047, 0.079, 0.029, 0.014, 0.042),
+        );
+      }
+      // Ties and rails descend to meet the road.
+      const rails = [];
+      for (let i = 0; i < 5; i++)
+        rails.push(box('#99633d', 0, -0.006, 0.019 + i * 0.038, 0.125, 0.016, 0.019));
+      for (const k of [-1, 1]) rails.push(box('#454349', 0.041 * k, 0.003, 0.097, 0.009, 0.011, 0.194));
+      mouth.push(finish(rails).rotateX(0.22).translate(0, 0.021, 0.071));
+      parts.push(finish(mouth).translate(h.x, height(0, 0.52) - 0.003, h.y + 0.52));
     }
   }
-  for (let j = 0; j < 48; j++) {
-    const a = rand() * TAU;
-    for (let i = 0; i < 7; i++) {
-      const ang = a + rand() * 0.073,
-        r = radius(ang) - rand() * 0.22;
-      const x = r * Math.cos(ang),
-        z = r * Math.sin(ang);
-      rocks(parts, rand, x, 0.026, z, 0.04 + rand() * 0.135, '#837d70');
-      if (i % 3 === 0) trees.tuft(x * 0.938, TOP - 0.02, z * 0.938, 0.09, true);
-    }
-  }
+  shoreline(parts, trees, radius, board, rand);
   group.add(trees.mesh());
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(straw, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(gold, 3));
-  group.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
   return surfaces;
 }

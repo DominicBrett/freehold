@@ -21,7 +21,7 @@ export function boardText(state, { full = false } = {}) {
     if (!rows.has(h.r)) rows.set(h.r, []);
     rows.get(h.r).push(h);
   }
-  lines.push('Map (hex id, terrain, number; R = raider):');
+  lines.push('Map (hex id, terrain, number; R = robber):');
   for (const [r, hs] of [...rows.entries()].sort((a, b) => a[0] - b[0])) {
     const cells = hs.map((h) => {
       const t = state.board.hexes[h.id];
@@ -66,7 +66,7 @@ export function stateText(s) {
   const lines = [];
   const dice = s.dice ? ` · dice ${s.dice[0]}+${s.dice[1]}=${s.dice[0] + s.dice[1]}` : '';
   const status = s.phase === 'ended' ? `ENDED, winner p${s.winner}` : `${s.phase}/${s.sub} (${describeSub(s)})`;
-  lines.push(`turn ${s.turnNumber} · ${status} · current p${s.current}${dice} · raider #${s.raider} · seq ${s.seq}`);
+  lines.push(`turn ${s.turnNumber} · ${status} · current p${s.current}${dice} · Robber #${s.raider} · seq ${s.seq}`);
   lines.push(`bank: ${RESOURCES.map((r) => `${r} ${s.bank[r]}`).join(', ')} · dev deck ${s.devDeck?.length ?? s.devDeckCount}`);
   const awards = `grand road ${s.longestRoad == null ? '-' : `p${s.longestRoad}`} · mightiest guard ${s.largestArmy == null ? '-' : `p${s.largestArmy}`} · road lengths [${s.roadLengths.join(', ')}]`;
   lines.push(awards);

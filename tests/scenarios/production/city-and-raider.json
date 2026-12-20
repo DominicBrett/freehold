@@ -1,5 +1,5 @@
 {
-  "name": "Production: settlements collect 1, cities 2, and the raider blocks its hex for everyone",
+  "name": "Production: settlements collect 1, cities 2, and the Robber blocks its hex for everyone",
   "game": { "players": 2, "seed": 1 },
   "setup": {
     "pieces": {
