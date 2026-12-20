@@ -218,6 +218,12 @@ export function tradeRatios(state, p) {
   return ratios;
 }
 
+// Road Building does nothing without a road piece and an open edge, so it
+// cannot be played then (the card would be used up for nothing).
+export function canBuildFreeRoad(state, p) {
+  return piecesLeft(state, p).road > 0 && validRoadSpots(state, p).length > 0;
+}
+
 export function playableDev(state, p) {
   const pl = state.players[p];
   if (state.phase !== 'play' || state.current !== p || state.devPlayed) return [];
@@ -226,6 +232,7 @@ export function playableDev(state, p) {
   for (const d of pl.dev) {
     if (!isVPCard(d.type) && d.turn < state.turnNumber) types.add(d.type);
   }
+  if (types.has('roadBuilding') && !canBuildFreeRoad(state, p)) types.delete('roadBuilding');
   return [...types];
 }
 
@@ -710,6 +717,10 @@ const HANDLERS = {
       for (const [r, n] of Object.entries(need)) if (state.bank[r] < n) fail(`The bank lacks ${RESOURCE_INFO[r].name}`);
     }
     if (a.card === 'monopoly') validRes(a.resource);
+    if (a.card === 'roadBuilding') {
+      if (piecesLeft(state, p).road <= 0) fail('No roads left in your supply');
+      if (!validRoadSpots(state, p).length) fail('There is nowhere to build a road');
+    }
 
     pl.dev.splice(idx, 1);
     state.devPlayed = true;
@@ -723,12 +734,9 @@ const HANDLERS = {
       state.afterRaider = state.sub;
       state.sub = 'moveRaider';
     } else if (a.card === 'roadBuilding') {
-      const n = Math.min(2, piecesLeft(state, p).road);
-      if (n > 0 && validRoadSpots(state, p).length > 0) {
-        state.freeRoads = n;
-        state.afterRaider = state.sub;
-        state.sub = 'roadBuilding';
-      }
+      state.freeRoads = Math.min(2, piecesLeft(state, p).road);
+      state.afterRaider = state.sub;
+      state.sub = 'roadBuilding';
     } else if (a.card === 'yearOfPlenty') {
       const g = emptyHand();
       for (const r of a.resources) g[r] += giveFromBank(state, p, r, 1);
@@ -797,6 +805,7 @@ const HANDLERS = {
 
   respondTrade(state, p, a) {
     const t = incomingTrade(state, p, a.id);
+    if (typeof a.accept !== 'boolean') fail('Invalid response');
     delete t.counters[p];
     if (a.accept) {
       if (!hasHand(state.players[p].hand, t.want)) fail('You do not have the requested cards');

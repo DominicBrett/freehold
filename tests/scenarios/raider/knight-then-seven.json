@@ -1,0 +1,25 @@
+{
+  "name": "Robber: a knight before the roll, then a 7 in the same turn moves the Robber twice",
+  "description": "The knight's steal takes p1 from 9 cards to 8, so p1 still has to discard on the 7. The Robber cannot stay on the knight's tile, and a second development card is refused for the rest of the turn.",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": { "1": { "settlements": ["13:N"] } },
+    "dev": { "0": ["knight", "knight"] },
+    "hands": { "1": { "wool": 9 }, "2": { "ore": 8 } },
+    "play": { "current": 0, "sub": "roll", "turn": 6 }
+  },
+  "steps": [
+    { "act": { "type": "playDev", "card": "knight" } },
+    { "act": { "type": "moveRaider", "hex": 13 }, "steal": "wool", "note": "p1 is the only victim" },
+    { "expect": { "sub": "roll", "raider": 13, "players.0.hand.wool": 1, "players.1.cards": 8 } },
+    { "act": "roll", "dice": 7 },
+    { "expect": { "sub": "discard", "discards": { "$eq": { "1": 4, "2": 4 } } } },
+    { "player": 1, "act": { "type": "discard", "resources": { "wool": 4 } } },
+    { "player": 2, "act": { "type": "discard", "resources": { "ore": 4 } } },
+    { "act": { "type": "moveRaider", "hex": 13 }, "fails": "different tile" },
+    { "act": { "type": "moveRaider", "hex": 9 } },
+    { "expect": { "sub": "main", "raider": 9 } },
+    { "act": { "type": "playDev", "card": "knight" }, "fails": "already played" },
+    { "legal": { "excludes": [{ "type": "playDev" }] } }
+  ]
+}

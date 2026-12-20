@@ -35,7 +35,7 @@
     { "act": "endTurn" },
     { "act": "roll", "dice": 3 },
     { "act": "endTurn" },
-    { "act": { "type": "playDev", "card": "roadBuilding" }, "note": "current behaviour: with no roads left the card is spent with no effect" },
-    { "expect": { "sub": "roll", "freeRoads": 0, "devPlayed": true, "players.1.devCount": 0 } }
+    { "act": { "type": "playDev", "card": "roadBuilding" }, "fails": "no roads left", "note": "with no road pieces the card would do nothing, so it cannot be played" },
+    { "expect": { "sub": "roll", "freeRoads": 0, "devPlayed": false, "players.1.devCount": 1, "players.1.playable": [] } }
   ]
 }

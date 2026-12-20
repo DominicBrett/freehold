@@ -1,0 +1,22 @@
+{
+  "name": "Grand Road: a closed loop counts each road once, and a settlement on the loop leaves the ring intact",
+  "description": "p0 rings hex 13 with six roads and adds a tail. A trail may revisit a corner but never reuse a road. p1 then settles on a corner of the ring: the six ring roads still run unbroken from that corner back to it, but the tail can no longer continue through it.",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "0": { "settlements": [32], "roads": [[32, 41], [41, 42], [42, 38], [38, 30], [30, 29], [29, 32]] },
+      "1": { "settlements": [48], "roads": [[48, 49], [49, 39], [39, 38]] }
+    },
+    "hands": { "0": { "timber": 1, "clay": 1 }, "1": { "timber": 1, "clay": 1, "wool": 1, "grain": 1 } },
+    "play": { "current": 0, "sub": "main", "turn": 5 }
+  },
+  "steps": [
+    { "expect": { "roadLengths": [6, 3, 0], "longestRoad": 0 }, "note": "a 6-road ring is 6, not 7" },
+    { "act": { "type": "placeRoad", "edge": [29, 19] } },
+    { "expect": { "roadLengths": [7, 3, 0], "longestRoad": 0 }, "note": "tail, then once around the ring" },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 12 },
+    { "act": { "type": "placeSettlement", "vertex": 38 } },
+    { "expect": { "roadLengths": [6, 3, 0], "longestRoad": 0, "vp.0": 3 }, "note": "38 > 30 > 29 > 32 > 41 > 42 > 38 is still six roads" }
+  ]
+}

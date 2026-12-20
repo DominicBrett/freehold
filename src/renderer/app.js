@@ -7,7 +7,7 @@ import {
 } from '../game/constants.js';
 import {
   validSettlementSpots, validRoadSpots, validCitySpots, validRaiderHexes, stealTargets,
-  tradeRatios, playableDev, piecesLeft, publicVP, totalVP, describeSub, canAfford, hasTradePartner,
+  tradeRatios, playableDev, piecesLeft, publicVP, totalVP, describeSub, canAfford, hasTradePartner, canBuildFreeRoad,
 } from '../game/rules.js';
 import { Directory, HostSession, ClientSession, TURN_TIMERS, DEFAULT_TURN_TIMER } from '../net/session.js';
 import { icon, crest, hourglass, tilePosition } from '../ui/icons.js';
@@ -1871,6 +1871,10 @@ function playDevCard(type) {
   if (!playableDev(v, me()).includes(type)) {
     if (v.current !== me()) return toast('You can only play cards on your turn.', { err: true });
     if (v.devPlayed) return toast('Only one development card per turn.', { err: true });
+    const ready = v.players[me()].dev.some((d) => d.type === type && d.turn < v.turnNumber);
+    if (type === 'roadBuilding' && ready && (v.sub === 'roll' || v.sub === 'main') && !canBuildFreeRoad(v, me())) {
+      return toast('Road Building needs a road piece and an open edge to build on.', { err: true });
+    }
     return toast("You can't play that card right now. Cards bought this turn become playable next turn.", { err: true });
   }
   if (type === 'knight' || type === 'roadBuilding') return app.session.act({ type: 'playDev', card: type });

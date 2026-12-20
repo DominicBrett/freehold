@@ -1,0 +1,24 @@
+{
+  "name": "Road Building cannot be played when there is nowhere to build, so the card is not wasted",
+  "description": "p0's only settlement sits on a coastal corner whose two edges are already p1's roads. Road Building would do nothing, so it is not offered and is rejected. The card stays in p0's hand and p0 may still play another card this turn.",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "0": { "settlements": [4] },
+      "1": { "settlements": [17, 0], "roads": [[17, 3], [3, 4], [0, 5], [5, 4]] }
+    },
+    "dev": { "0": ["roadBuilding", "knight"] },
+    "play": { "current": 0, "sub": "roll", "turn": 5 }
+  },
+  "steps": [
+    { "expect": { "players.0.playable": ["knight"] } },
+    { "legal": { "player": 0, "excludes": [{ "type": "playDev", "card": "roadBuilding" }], "includes": [{ "type": "playDev", "card": "knight" }] } },
+    { "act": { "type": "playDev", "card": "roadBuilding" }, "fails": "nowhere to build a road" },
+    { "expect": { "players.0.dev": ["roadBuilding", "knight"], "devPlayed": false, "sub": "roll" }, "note": "the rejected play keeps the card" },
+    { "act": "roll", "dice": 2 },
+    { "act": { "type": "playDev", "card": "roadBuilding" }, "fails": "nowhere to build a road", "note": "after the roll as well" },
+    { "act": { "type": "playDev", "card": "knight" } },
+    { "act": { "type": "moveRaider", "hex": 13 } },
+    { "expect": { "sub": "main", "devPlayed": true, "players.0.dev": ["roadBuilding"] } }
+  ]
+}

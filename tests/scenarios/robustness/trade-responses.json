@@ -1,0 +1,21 @@
+{
+  "name": "Robustness: a trade reply must say yes or no with a real boolean",
+  "description": "Over the network, accept: \"false\" is a truthy string. It used to be recorded as an acceptance.",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "hands": { "0": { "ore": 1 }, "1": { "grain": 2 } },
+    "play": { "current": 0, "sub": "main", "turn": 5 }
+  },
+  "steps": [
+    { "act": { "type": "offerTrade", "give": { "ore": 1 }, "want": { "grain": 1 } } },
+    { "player": 1, "act": { "type": "respondTrade", "id": 1, "accept": "false" }, "raw": true, "fails": "invalid response" },
+    { "player": 1, "act": { "type": "respondTrade", "id": 1, "accept": 1 }, "raw": true, "fails": "invalid response" },
+    { "player": 1, "act": { "type": "respondTrade", "id": 1 }, "raw": true, "fails": "invalid response" },
+    { "expect": { "trade.responses": { "$eq": {} } }, "note": "nothing was recorded" },
+    { "player": 1, "act": { "type": "respondTrade", "id": 1, "accept": false } },
+    { "expect": { "trade.responses": { "$eq": { "1": "decline" } } } },
+    { "player": 1, "act": { "type": "respondTrade", "id": 1, "accept": true } },
+    { "act": { "type": "confirmTrade", "id": 1, "with": 1 } },
+    { "expect": { "players.0.hand": { "ore": 0, "grain": 1 }, "players.1.hand": { "ore": 1, "grain": 1 }, "trade": null } }
+  ]
+}

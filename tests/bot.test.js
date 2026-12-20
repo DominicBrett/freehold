@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from './harness/game.js';
 import { GEO } from '../src/game/board.js';
-import { handTotal } from '../src/game/constants.js';
+import { TERRAIN, handTotal } from '../src/game/constants.js';
 
 const players = (...levels) => levels.map(difficulty => ({ difficulty }));
 
@@ -121,6 +121,22 @@ test('opening production improves from Rookie to Casual to Skilled across seeded
     }
   }
   assert.ok(totals[0] < totals[1] && totals[1] < totals[2], totals.join(', '));
+});
+
+test('Rookie openings are poor but never single-tile, and the second adds a resource', () => {
+  let covered = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const game = new Game({ players: players(1, 1), seed });
+    game.runBots({ until: g => g.state.phase === 'play' });
+    for (const p of [0, 1]) {
+      const sites = Object.entries(game.state.buildings).filter(([, b]) => b.owner === p).map(([v]) => Number(v));
+      const types = sites.map(v => GEO.vertices[v].hexes
+        .map(h => TERRAIN[game.state.board.hexes[h].terrain].resource).filter(Boolean));
+      for (const t of types) assert.ok(t.length >= 2, `seed ${seed} p${p}: a site touches ${t.length} producing tile(s)`);
+      covered += new Set(types.flat()).size;
+    }
+  }
+  assert.ok(covered / 24 >= 3, `Rookie openings cover ${(covered / 24).toFixed(2)} resources on average`);
 });
 
 test('all levels play seeded games legally, including mixed tables', () => {

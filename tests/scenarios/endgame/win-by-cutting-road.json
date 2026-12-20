@@ -1,0 +1,24 @@
+{
+  "name": "Winning: a settlement that cuts the holder's road hands the Grand Road to the builder, who wins at once",
+  "description": "p0 holds the Grand Road with 6 segments. p1 has 5 and 7 points (one of them a hidden chapel). Settling in the middle of p0's road cuts it to 3, so p1 is the only player with 5 or more: +1 for the settlement, +2 for the award.",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "0": { "settlements": [29], "roads": [[29, 32], [32, 41], [41, 42], [42, 38], [38, 30], [30, 25]] },
+      "1": {
+        "settlements": [35, 48], "cities": [5, 10],
+        "roads": [[35, 36], [36, 37], [37, 33], [33, 24], [24, 23], [48, 47], [47, 42]]
+      }
+    },
+    "dev": { "1": ["chapel"] },
+    "hands": { "1": { "timber": 1, "clay": 1, "wool": 1, "grain": 1 } },
+    "play": { "current": 1, "sub": "main", "turn": 8 }
+  },
+  "steps": [
+    { "expect": { "longestRoad": 0, "roadLengths": [6, 5], "vp": [3, 7] } },
+    { "act": { "type": "placeSettlement", "vertex": 42 } },
+    { "expect": { "roadLengths": [3, 5], "longestRoad": 1, "vp": [1, 10], "phase": "ended", "winner": 1 } },
+    { "expect": { "eventTypes": { "$contains": "award" } } },
+    { "act": "endTurn", "fails": "game is over" }
+  ]
+}

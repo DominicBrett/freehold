@@ -1,5 +1,5 @@
 // Heuristic AI for FREEHOLD. Returns a legal action or null if no decision is needed.
-import { COSTS, LARGEST_ARMY_MIN, RESOURCES, botLevel, emptyHand, handTotal } from './constants.js';
+import { COSTS, LARGEST_ARMY_MIN, RESOURCES, TERRAIN, botLevel, emptyHand, handTotal } from './constants.js';
 import { GEO } from './board.js';
 import {
   canAfford, handCount, playableDev, publicVP, stealTargets, tradeRatios,
@@ -23,6 +23,19 @@ function chooseSite(spots, score, level, rand, opening = false) {
   // Skilled explores several promising starts. Expert sticks to the top two.
   const shortlist = Math.min(level === 4 ? 2 : 5, ranked.length);
   return ranked.at(-1 - Math.floor(rand() * shortlist)).v;
+}
+
+// Rookies still pick from the bottom of the list, but only among sites that
+// touch two producing tiles and add a resource they lack. Openings that
+// cover only two resources left all-Rookie tables running for hundreds of turns.
+function rookieOpenings(state, p, spots) {
+  const prod = production(state, p);
+  const resources = v => GEO.vertices[v].hexes.map(h => TERRAIN[state.board.hexes[h].terrain].resource).filter(Boolean);
+  const fresh = spots.filter(v => {
+    const rs = resources(v);
+    return rs.length >= 2 && rs.some(r => !prod[r]);
+  });
+  return fresh.length ? fresh : spots;
 }
 
 function setupRoad(state, p, level, rand) {
@@ -119,7 +132,8 @@ export function botAction(state, p, memo = {}) {
 
   switch (state.sub) {
     case 'setupSettlement': {
-      const spots = validSettlementSpots(state, p, true);
+      let spots = validSettlementSpots(state, p, true);
+      if (level === 1) spots = rookieOpenings(state, p, spots);
       const consecutive = state.setupOrder[state.setupIndex + 1] === p;
       const vertex = level === 5 && consecutive ? openingPair(state, p, spots)
         : chooseSite(spots, siteScorer(state, p, level), level, rand, true);
@@ -151,8 +165,9 @@ export function botAction(state, p, memo = {}) {
   }
 }
 
-// Lower difficulties use a fixed build order. Rookies spend on roads before
-// checking if the same cards could have funded a settlement.
+// Lower difficulties use a fixed build order. Rookies (half the time) and
+// Casuals (less often) spend on roads before checking if the same cards
+// could have funded a settlement.
 function basicTurn(state, p, level, rand, devs) {
   const hand = state.players[p].hand;
   const costs = buildCosts(state, p);
@@ -168,7 +183,7 @@ function basicTurn(state, p, level, rand, devs) {
   if (devs.includes('roadBuilding') && costs.includes(COSTS.road)) return { type: 'playDev', card: 'roadBuilding' };
   const road = () => ({ type: 'placeRoad', edge: chooseRoad(state, p, level, rand) });
   const canRoad = costs.includes(COSTS.road) && canAfford(hand, COSTS.road);
-  if (canRoad && (level === 1 || level === 2 && rand() < 0.4)) return road();
+  if (canRoad && (level === 1 && rand() < 0.5 || level === 2 && rand() < 0.4)) return road();
   if (costs.includes(COSTS.city) && canAfford(hand, COSTS.city)) {
     const vertex = chooseSite(validCitySpots(state, p), siteScorer(state, p, level, true), level, rand);
     return { type: 'placeCity', vertex };

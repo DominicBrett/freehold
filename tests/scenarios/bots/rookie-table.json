@@ -1,0 +1,12 @@
+{
+  "name": "Bots: a table of Rookies still finishes in a reasonable number of turns",
+  "description": "Rookie openings that covered only two resources (and constant road building) left this seed running for 489 turns. Rookies must still play badly, but the game has to end.",
+  "game": {
+    "players": [{ "name": "R0", "difficulty": 1 }, { "name": "R1", "difficulty": 1 }],
+    "seed": 101
+  },
+  "steps": [
+    { "bots": true },
+    { "expect": { "phase": "ended", "turn": { "$lt": 300 } } }
+  ]
+}

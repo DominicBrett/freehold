@@ -196,6 +196,19 @@ test('practice games never have a turn timer', () => {
   assert.equal(host.view.timer, null);
 });
 
+test('lobby settings keep room for two players and ignore junk values', () => {
+  const host = new HostSession({ online: false, profile: { name: 'Host', color: 'azure', avatar: 0 } });
+  host.setSettings({ max: 1 });
+  assert.equal(host.lobby.max, 2);
+  host.setSettings({ max: 'abc', winPoints: 'x' });
+  assert.equal(host.lobby.max, 2);
+  assert.equal(host.lobby.winPoints, 10);
+  host.setSettings({ max: 9, winPoints: 40 });
+  assert.equal(host.lobby.max, 4);
+  assert.equal(host.lobby.winPoints, 15);
+  host.leave();
+});
+
 test('online lobbies default to 90 seconds and only accept the offered lengths', () => {
   const host = new HostSession({ online: true, profile: { name: 'Host', color: 'azure', avatar: 0 } });
   assert.equal(host.lobby.turnTimer, 90);

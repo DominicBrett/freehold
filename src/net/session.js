@@ -367,8 +367,9 @@ export class HostSession extends BaseSession {
   setSettings({ name, max, winPoints, turnTimer }) {
     if (this.lobby.started) return;
     if (name) this.lobby.name = String(name).slice(0, 40);
-    if (max) this.lobby.max = Math.max(this.lobby.seats.length, Math.min(4, max));
-    if (winPoints) this.lobby.winPoints = Math.max(5, Math.min(15, winPoints | 0));
+    // A table needs room for two players, and junk input must not leave NaN in the lobby.
+    if (Number.isInteger(max)) this.lobby.max = Math.max(2, this.lobby.seats.length, Math.min(4, max));
+    if (Number.isInteger(winPoints)) this.lobby.winPoints = Math.max(5, Math.min(15, winPoints));
     if (turnTimer !== undefined && this.online) this.lobby.turnTimer = timerLength(turnTimer);
     this.broadcastLobby();
   }
