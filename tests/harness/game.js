@@ -33,14 +33,14 @@ function playerList(players) {
   const list = typeof players === 'number' ? Array.from({ length: players }, () => ({})) : players;
   return list.map((p, i) => {
     const o = typeof p === 'string' ? { name: p } : p;
-    return { name: o.name ?? `P${i}`, color: o.color ?? PLAYER_COLORS[i].id, avatar: o.avatar ?? i, isBot: o.isBot ?? true };
+    return { name: o.name ?? `P${i}`, color: o.color ?? PLAYER_COLORS[i].id, avatar: o.avatar ?? i, isBot: o.isBot ?? true, difficulty: o.difficulty };
   });
 }
 
 export class Game {
   /**
    * options:
-   *   players         number (2-4) or list of names / { name, color, avatar, isBot }
+   *   players         number (2-4) or list of names / { name, color, avatar, isBot, difficulty }
    *   seed            map + rng seed (default 1)
    *   startingPlayer  default 0
    *   board           explicit board ({ hexes, harbors }) instead of a generated one

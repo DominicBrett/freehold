@@ -61,12 +61,42 @@ app.whenReady().then(async () => {
     }
     click('[data-close]');
     click('[data-act=practice]');
+    check(q('[name=difficulty]:checked').value === '3', 'default difficulty');
+    check(document.querySelectorAll('[name=difficulty]').length === 5, 'five levels');
+    click('[name=difficulty][value="5"]');
+    check(q('[data-level-info]').textContent.includes('rivals'), 'difficulty description');
+  `);
+  await shot('practice');
+  await run(`
     click('[data-go]');
   `);
   await sleep(350);
   await run(`
     clearTimeout(s.botTimer);
     s.scheduleBots = () => {};
+    check(g.players.slice(1).every(p => p.difficulty === 5), 'shared practice difficulty');
+    check(q('.pcard[data-seat="1"] small').title === 'Master', 'level in standings');
+    // Reuse the local host to exercise the online rematch lobby without advertising it.
+    s.online = true;
+    s.lobby.started = false;
+    s.state = s.view = null;
+    s.broadcastLobby();
+    check(!q('[data-difficulty="0"]'), 'no difficulty for humans');
+    const first = q('[data-difficulty="1"]');
+    first.value = '1';
+    first.dispatchEvent(new Event('change'));
+    click('[data-kick="3"]');
+    click('[data-addbot]');
+    check(Array.from(document.querySelectorAll('[data-difficulty]'), el => el.value).join() === '1,5,3', 'individual lobby choices');
+    check(q('[data-seats]').scrollWidth <= q('[data-seats]').clientWidth, 'seats fit');
+  `);
+  await shot('bot-lobby');
+  await run(`
+    s.online = false;
+    click('[data-start]');
+  `);
+  await run(`
+    check(g.players.slice(1).map(p => p.difficulty).join() === '1,5,3', 'individual levels in match');
     const teams = Array.from(document.querySelectorAll('.pcard'), p => p.dataset.team);
     check(teams.join() === 'azure,crimson,amber,black', 'distinct blue, red, orange and black seats');
     g.current = 0;
@@ -234,7 +264,7 @@ app.whenReady().then(async () => {
     check(q('[data-a=dev]:disabled').ariaDescription.includes('empty'), 'empty development deck');
   `);
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log('Colors, trading, turn timer, guide, emotes, muting and affordability passed in Electron.');
+  console.log('Bot difficulty, colors, trading, turn timer, guide, emotes, muting and affordability passed in Electron.');
   win.destroy();
   app.quit();
 }).catch(error => { console.error(error); app.exit(1); });

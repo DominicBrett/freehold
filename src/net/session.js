@@ -4,7 +4,7 @@ import { createGame, applyAction, redactFor, RuleError } from '../game/rules.js'
 import { botAction } from '../game/bot.js';
 import { banterFor } from '../game/banter.js';
 import { generateMap } from '../game/board.js';
-import { DEFAULT_COLORS, PLAYER_COLORS } from '../game/constants.js';
+import { DEFAULT_COLORS, PLAYER_COLORS, botLevel } from '../game/constants.js';
 import { AVATAR_COUNT } from '../ui/avatars.js';
 
 export const APP_ID = 'freehold-hex-island-p2p-v1';
@@ -289,7 +289,10 @@ export class HostSession extends BaseSession {
 
   publicLobby() {
     const { seats, ...rest } = this.lobby;
-    return { ...rest, seats: seats.map((s) => ({ playerId: s.playerId, kind: s.kind, profile: s.profile, connected: s.connected, host: !!s.host })) };
+    return { ...rest, seats: seats.map((s) => ({
+      playerId: s.playerId, kind: s.kind, profile: s.profile, connected: s.connected, host: !!s.host,
+      ...(s.kind === 'bot' && { difficulty: s.difficulty }),
+    })) };
   }
 
   broadcastLobby() {
@@ -329,13 +332,20 @@ export class HostSession extends BaseSession {
     this.broadcastLobby();
   }
 
-  addBot() {
+  addBot(difficulty) {
     if (this.lobby.started || this.lobby.seats.length >= this.lobby.max) return;
     const used = new Set(this.lobby.seats.map((s) => s.profile.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) || `Bot ${this.lobby.seats.length}`;
     const color = DEFAULT_COLORS.find(id => !this.lobby.seats.some(seat => seat.profile.color === id));
     const profile = this.uniqueProfile({ name, avatar: Math.floor(rngSecure() * AVATAR_COUNT), color });
-    this.lobby.seats.push({ playerId: this.nextPlayerId++, kind: 'bot', peerId: null, profile, connected: true });
+    this.lobby.seats.push({ playerId: this.nextPlayerId++, kind: 'bot', difficulty: botLevel(difficulty).level, peerId: null, profile, connected: true });
+    this.broadcastLobby();
+  }
+
+  setBotDifficulty(i, difficulty) {
+    const seat = this.lobby.seats[i];
+    if (this.lobby.started || seat?.kind !== 'bot' || botLevel(difficulty).level !== difficulty) return;
+    seat.difficulty = difficulty;
     this.broadcastLobby();
   }
 
@@ -366,11 +376,11 @@ export class HostSession extends BaseSession {
   start() {
     if (this.lobby.started) return;
     if (this.lobby.seats.length < 2) throw new Error('You need at least 2 players (add a bot!)');
-    // shuffle seating so turn order is random
     this.lobby.started = true;
+    this.botMemos = {};
     this.resetClock();
     this.state = createGame({
-      players: this.lobby.seats.map((s) => ({ ...s.profile, isBot: s.kind === 'bot' })),
+      players: this.lobby.seats.map((s) => ({ ...s.profile, isBot: s.kind === 'bot', difficulty: s.difficulty })),
       board: this.lobby.board,
       rng: rngSecure,
       winPoints: this.lobby.winPoints,

@@ -1,7 +1,7 @@
 // FREEHOLD rules engine. Pure & deterministic given an rng; state is plain JSON.
 import {
   RESOURCES, TERRAIN, COSTS, PIECE_LIMITS, BANK_PER_RESOURCE, DEV_DECK, DEV_INFO, isVPCard,
-  WIN_POINTS, LONGEST_ROAD_MIN, LARGEST_ARMY_MIN, RESOURCE_INFO, emptyHand, handTotal,
+  WIN_POINTS, LONGEST_ROAD_MIN, LARGEST_ARMY_MIN, RESOURCE_INFO, emptyHand, handTotal, botLevel,
 } from './constants.js';
 import { GEO, generateMap, vertexHarbors, shuffle } from './board.js';
 
@@ -38,6 +38,7 @@ export function createGame({ players, seed, board, startingPlayer, rng = Math.ra
       color: p.color,
       avatar: p.avatar,
       isBot: !!p.isBot,
+      ...(p.isBot && { difficulty: botLevel(p.difficulty).level }),
       openToTrades: true,
       hand: emptyHand(),
       dev: [],

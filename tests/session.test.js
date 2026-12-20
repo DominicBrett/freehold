@@ -96,6 +96,40 @@ test('the host routes private counteroffers and confirms the chosen exchange for
   assert.equal(buyer.view.players[seller.mySeat].hand, null);
 });
 
+test('the host sets difficulty per bot and guests see the same levels after seat changes', async () => {
+  const { host, join } = await table({ online: true });
+  host.scheduleBots = () => {};
+  host.addBot();
+  const viewer = await join('viewer');
+  host.addBot(5);
+  assert.equal(viewer.lobby.seats[1].difficulty, 3);
+  host.setBotDifficulty(1, 1);
+  for (const invalid of [0, 2.5, 6, '3', null]) host.setBotDifficulty(1, invalid);
+  host.setBotDifficulty(2, 4);
+  assert.equal(viewer.lobby.seats[2].difficulty, undefined);
+  assert.equal(viewer.lobby.seats[1].difficulty, 1);
+  host.removeSeat(1);
+  host.addBot(1);
+  host.rerollMap();
+  assert.deepEqual(viewer.lobby.seats.map(s => s.difficulty), [undefined, undefined, 5, 1]);
+  host.start();
+  host.setBotDifficulty(3, 4);
+  assert.equal(host.lobby.seats[3].difficulty, 1);
+  assert.deepEqual(viewer.view.players.map(p => p.difficulty), [undefined, undefined, 5, 1]);
+  playFrom(host, 0, 'main');
+  host.state.players[0].hand.wool = 1;
+  host.state.bank.wool--;
+  for (const p of [2, 3]) host.state.players[p].hand.ore = 4;
+  host.state.bank.ore -= 8;
+  host.act({ type: 'offerTrade', give: { wool: 1 }, want: { ore: 4 } });
+  const master = host.findBotMove();
+  assert.equal(master.seat, 2);
+  assert.notEqual(master.action.accept, true);
+  host.apply(master.seat, master.action);
+  assert.deepEqual(host.findBotMove(), { seat: 3, action: { type: 'respondTrade', id: 1, accept: true } });
+  host.leave();
+});
+
 test('previewing a scheduled bot move does not consume its offer', () => {
   const host = new HostSession({ online: false, profile: { name: 'Host', color: 'azure', avatar: 0 } });
   host.addBot();

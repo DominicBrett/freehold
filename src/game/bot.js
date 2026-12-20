@@ -1,191 +1,101 @@
-// Heuristic AI for FREEHOLD. Always returns a legal action (or null if no decision is needed).
-import { RESOURCES, TERRAIN, COSTS, emptyHand, handTotal } from './constants.js';
-import { GEO, vertexHarbors } from './board.js';
+// Heuristic AI for FREEHOLD. Returns a legal action or null if no decision is needed.
+import { COSTS, LARGEST_ARMY_MIN, RESOURCES, botLevel, emptyHand, handTotal } from './constants.js';
+import { GEO } from './board.js';
 import {
-  validSettlementSpots, validCitySpots, canPlaceRoad, piecesLeft, tradeRatios,
-  playableDev, stealTargets, totalVP, vertexFree, publicVP, hasTradePartner,
+  canAfford, handCount, playableDev, publicVP, stealTargets, tradeRatios,
+  validCitySpots, validRaiderHexes, validRoadSpots, validSettlementSpots, vertexFree,
 } from './rules.js';
+import {
+  bankTradeFor, bestBy, buildCosts, inCirculation, missing, openingPair, pips, planTurn, plentyFor,
+  production, roadPlan, siteScorer,
+} from './bot-plans.js';
+import { proposeTrade, resolveOffer, respondToOffer } from './bot-trades.js';
 
-const pips = (n) => (n == null ? 0 : 6 - Math.abs(7 - n));
-
-function vertexValue(state, vid, p) {
-  let score = 0;
-  const seen = new Set();
-  for (const hid of GEO.vertices[vid].hexes) {
-    const tile = state.board.hexes[hid];
-    const r = TERRAIN[tile.terrain].resource;
-    if (!r) continue;
-    let w = pips(tile.number);
-    if (hid === state.raider) w *= 0.4;
-    // early game weights favour timber/clay, ore/grain matter later
-    if (r === 'ore' || r === 'grain') w *= 1.1;
-    score += w;
-    if (!seen.has(r)) {
-      seen.add(r);
-      score += 1.2;
-    }
+// Rookies favour the bottom of the rankings. Leave enough production in
+// their opening for a playable game even at a table full of Rookies.
+function chooseSite(spots, score, level, rand, opening = false) {
+  if (level === 5 || level >= 3 && !opening) return bestBy(spots, score);
+  const ranked = spots.map(v => ({ v, score: score(v) })).sort((a, b) => a.score - b.score);
+  if (level <= 2) {
+    const percentile = level === 1 ? (opening ? 0.1 : 0) + rand() * 0.16 : 0.4 + rand() * 0.45;
+    return ranked[Math.floor(ranked.length * percentile)].v;
   }
-  const harb = vertexHarbors(state.board)[vid];
-  if (harb) score += harb === 'any' ? 1 : 1.5;
-  if (p != null) {
-    // complement existing production
-    const prod = production(state, p);
-    for (const hid of GEO.vertices[vid].hexes) {
-      const r = TERRAIN[state.board.hexes[hid].terrain].resource;
-      if (r && prod[r] === 0) score += 1.5;
-    }
-  }
-  return score;
+  // Skilled explores several promising starts. Expert sticks to the top two.
+  const shortlist = Math.min(level === 4 ? 2 : 5, ranked.length);
+  return ranked.at(-1 - Math.floor(rand() * shortlist)).v;
 }
 
-function production(state, p) {
-  const prod = emptyHand();
-  for (const [vid, b] of Object.entries(state.buildings)) {
-    if (b.owner !== p) continue;
-    for (const hid of GEO.vertices[vid].hexes) {
-      const tile = state.board.hexes[hid];
-      const r = TERRAIN[tile.terrain].resource;
-      if (r) prod[r] += pips(tile.number) * (b.type === 'city' ? 2 : 1);
-    }
-  }
-  return prod;
-}
-
-function bestBy(arr, f) {
-  let best = null, bv = -Infinity;
-  for (const x of arr) {
-    const v = f(x);
-    if (v > bv) {
-      bv = v;
-      best = x;
-    }
-  }
-  return best;
-}
-
-function missing(hand, cost) {
-  let m = 0;
-  for (const [r, n] of Object.entries(cost)) m += Math.max(0, n - hand[r]);
-  return m;
-}
-
-function afford(hand, cost) {
-  return missing(hand, cost) === 0;
-}
-
-// BFS through free edges from player network to a good settlement spot; returns first edge.
-function bestRoadEdge(state, p, maxDepth = 3) {
-  const starts = new Set();
-  for (const [eid, o] of Object.entries(state.roads)) {
-    if (o !== p) continue;
+function setupRoad(state, p, level, rand) {
+  const sv = state.lastSetupVertex;
+  const score = siteScorer(state, p, level);
+  return chooseSite(validRoadSpots(state, p), eid => {
     const e = GEO.edges[eid];
-    for (const v of [e.a, e.b]) {
-      const b = state.buildings[v];
-      if (!b || b.owner === p) starts.add(v);
+    const other = e.a === sv ? e.b : e.a;
+    let value = 0;
+    for (const n of GEO.vertices[other].neighbors) {
+      if (n !== sv && vertexFree(state, n)) value = Math.max(value, score(n));
     }
-  }
-  for (const [vid, b] of Object.entries(state.buildings)) if (b.owner === p) starts.add(Number(vid));
-  let best = null, bestScore = -Infinity;
-  const visited = new Map();
-  const queue = [];
-  for (const v of starts) {
-    visited.set(v, 0);
-    queue.push({ v, depth: 0, first: null });
-  }
-  while (queue.length) {
-    const { v, depth, first } = queue.shift();
-    if (depth > 0 && vertexFree(state, v)) {
-      const s = vertexValue(state, v, p) - depth * 1.5;
-      if (s > bestScore) {
-        bestScore = s;
-        best = first;
-      }
-    }
-    if (depth >= maxDepth) continue;
-    if (depth > 0) {
-      const b = state.buildings[v];
-      if (b && b.owner !== p) continue;
-    }
-    for (const eid of GEO.vertices[v].edges) {
-      if (state.roads[eid] != null) continue;
-      const e = GEO.edges[eid];
-      const nv = e.a === v ? e.b : e.a;
-      if (visited.has(nv) && visited.get(nv) <= depth + 1) continue;
-      visited.set(nv, depth + 1);
-      const f = first ?? eid;
-      if (first == null && !canPlaceRoad(state, p, eid)) continue;
-      queue.push({ v: nv, depth: depth + 1, first: f });
-    }
-  }
-  if (best != null) return best;
-  // fall back to any legal road
-  for (const e of GEO.edges) if (canPlaceRoad(state, p, e.id)) return e.id;
-  return null;
+    return value;
+  }, level, rand);
 }
 
-function chooseDiscard(hand, count) {
-  const h = { ...hand };
+function chooseRoad(state, p, level, rand) {
+  if (level >= 3) return roadPlan(state, p, level)?.edge;
+  const edges = validRoadSpots(state, p);
+  return edges[Math.floor(rand() * edges.length)];
+}
+
+function chooseDiscard(state, p, level, rand) {
+  const hand = { ...state.players[p].hand };
   const out = emptyHand();
-  for (let i = 0; i < count; i++) {
-    // discard from the largest pile, keep ore/grain slightly preferred
-    const r = bestBy(RESOURCES.filter((x) => h[x] > 0), (x) => h[x] - (x === 'ore' || x === 'grain' ? 0.3 : 0));
-    h[r] -= 1;
-    out[r] += 1;
+  const reserve = level >= 4 && bestBy(buildCosts(state, p), cost => {
+    const points = cost === COSTS.city || cost === COSTS.settlement;
+    return (points ? 5 : cost === COSTS.dev ? 2 : 1) - 2 * missing(hand, cost);
+  });
+  const prod = production(state, p);
+  for (let i = 0; i < state.discards[p]; i++) {
+    const r = bestBy(RESOURCES.filter(x => hand[x] > 0), x => {
+      if (level === 1) return -hand[x];
+      if (level === 2) return rand();
+      if (level === 3) return hand[x] - (x === 'ore' || x === 'grain' ? 0.3 : 0);
+      return hand[x] + prod[x] / 4 - (hand[x] <= reserve?.[x] ? 30 : 0);
+    });
+    hand[r]--;
+    out[r]++;
   }
   return out;
 }
 
-function leader(state, p) {
-  let best = null, bv = -1;
-  state.players.forEach((_, i) => {
-    if (i === p) return;
-    const v = publicVP(state, i) * 10 + handTotal(state.players[i].hand);
-    if (v > bv) {
-      bv = v;
-      best = i;
-    }
-  });
-  return best;
+function threat(state, p) {
+  // Only the number of face-down cards, never their identity, is public.
+  return publicVP(state, p) * 10 + state.players[p].dev.length * 2 + handCount(state, p);
 }
 
-function chooseRaiderHex(state, p, rand = Math.random) {
-  const lead = leader(state, p);
-  const options = GEO.hexes.map((h) => h.id).filter((id) => id !== state.raider);
-  return bestBy(options, (hid) => {
-    let s = 0;
-    const tile = state.board.hexes[hid];
+function chooseRaiderHex(state, p, level, rand) {
+  const opponents = state.players.map((_, i) => i).filter(i => i !== p);
+  const lead = bestBy(opponents, i => threat(state, i));
+  return bestBy(validRaiderHexes(state), hid => {
+    if (level === 2) return rand();
+    let value = 0;
     for (const vid of GEO.hexes[hid].vertices) {
       const b = state.buildings[vid];
       if (!b) continue;
       const mult = b.type === 'city' ? 2 : 1;
-      if (b.owner === p) s -= 10 * mult;
-      else s += pips(tile.number) * mult * (b.owner === lead ? 1.6 : 1) + (handTotal(state.players[b.owner].hand) > 0 ? 1 : 0);
+      if (b.owner === p) value -= 20 * mult;
+      else {
+        const weight = b.owner === lead ? (level === 5 ? 2.5 : 1.6) : 1;
+        value += pips(state.board.hexes[hid].number) * mult * weight;
+        if (handCount(state, b.owner)) value += level >= 4 ? 3 * weight : 1;
+      }
     }
-    return s + rand() * 0.1;
+    return level === 1 ? -Math.abs(value) : value;
   });
 }
 
-// Try to find a bank trade that completes a target cost.
-function tradeToward(state, p, cost) {
-  const hand = state.players[p].hand;
-  const need = RESOURCES.filter((r) => (cost[r] || 0) > hand[r]);
-  if (!need.length) return null;
-  const ratios = tradeRatios(state, p);
-  // total shortfall must be coverable
-  let surplusTrades = 0;
-  for (const r of RESOURCES) {
-    const spare = hand[r] - (cost[r] || 0);
-    if (spare > 0) surplusTrades += Math.floor(spare / ratios[r]);
-  }
-  if (surplusTrades < missing(hand, cost)) return null;
-  for (const r of RESOURCES) {
-    const spare = hand[r] - (cost[r] || 0);
-    if (spare >= ratios[r]) {
-      const get = need.find((x) => state.bank[x] > 0);
-      if (get) return { type: 'bankTrade', give: r, get };
-    }
-  }
-  return null;
+function claimsArmy(state, p) {
+  const holder = state.largestArmy;
+  const count = state.players[p].knights + 1;
+  return count >= LARGEST_ARMY_MIN && (holder == null || holder !== p && count > state.players[holder].knights);
 }
 
 /**
@@ -194,223 +104,122 @@ function tradeToward(state, p, cost) {
  * memo.now replace Math.random and Date.now so simulations can be reproduced.
  */
 export function botAction(state, p, memo = {}) {
-  const rand = memo.rng || Math.random;
   if (state.phase === 'ended') return null;
-  const me = state.players[p];
-  const hand = me.hand;
+  const rand = memo.rng || Math.random;
+  const { level } = botLevel(state.players[p].difficulty);
 
-  // Discards are simultaneous and may be required off-turn
   if (state.sub === 'discard') {
-    if (state.discards[p]) return { type: 'discard', resources: chooseDiscard(hand, state.discards[p]) };
+    if (state.discards[p]) return { type: 'discard', resources: chooseDiscard(state, p, level, rand) };
     return null;
   }
-
-  // Respond to trade offers aimed at everyone
   if (state.trade && state.trade.from !== p && state.trade.responses[p] == null) {
-    const t = state.trade;
-    const accept = evaluateOffer(state, p, t);
-    if (!accept) {
-      const counter = counterOffer(state, p, t);
-      if (counter) return counter;
-    }
-    return { type: 'respondTrade', id: t.id, accept };
+    return respondToOffer(state, p, level);
   }
-
   if (state.current !== p) return null;
 
   switch (state.sub) {
     case 'setupSettlement': {
       const spots = validSettlementSpots(state, p, true);
-      return { type: 'placeSettlement', vertex: bestBy(spots, (v) => vertexValue(state, v, p) + rand() * 0.2) };
+      const consecutive = state.setupOrder[state.setupIndex + 1] === p;
+      const vertex = level === 5 && consecutive ? openingPair(state, p, spots)
+        : chooseSite(spots, siteScorer(state, p, level), level, rand, true);
+      return { type: 'placeSettlement', vertex };
     }
-    case 'setupRoad': {
-      const sv = state.lastSetupVertex;
-      const edges = GEO.vertices[sv].edges.filter((e) => canPlaceRoad(state, p, e, sv));
-      return {
-        type: 'placeRoad',
-        edge: bestBy(edges, (eid) => {
-          const e = GEO.edges[eid];
-          const other = e.a === sv ? e.b : e.a;
-          let s = 0;
-          for (const n of GEO.vertices[other].neighbors) if (n !== sv && vertexFree(state, n)) s = Math.max(s, vertexValue(state, n, p));
-          return s + rand() * 0.1;
-        }),
-      };
-    }
+    case 'setupRoad':
+      return { type: 'placeRoad', edge: setupRoad(state, p, level, rand) };
     case 'roll': {
-      if (playableDev(state, p).includes('knight')) {
-        const onMine = GEO.hexes[state.raider].vertices.some((v) => state.buildings[v]?.owner === p);
-        if (onMine) return { type: 'playDev', card: 'knight' };
+      const blocked = GEO.hexes[state.raider].vertices.some(v => state.buildings[v]?.owner === p);
+      if (level >= 3 && (blocked || claimsArmy(state, p)) && playableDev(state, p).includes('knight')) {
+        return { type: 'playDev', card: 'knight' };
       }
       return { type: 'roll' };
     }
     case 'moveRaider':
-      return { type: 'moveRaider', hex: chooseRaiderHex(state, p, rand) };
+      return { type: 'moveRaider', hex: chooseRaiderHex(state, p, level, rand) };
     case 'steal': {
-      const targets = stealTargets(state, p);
-      return { type: 'steal', target: bestBy(targets, (t) => totalVP(state, t) * 3 + handTotal(state.players[t].hand)) };
+      const target = bestBy(stealTargets(state, p), i => level === 1 ? -threat(state, i) : level === 2 ? rand() : threat(state, i));
+      return { type: 'steal', target };
     }
     case 'roadBuilding': {
-      const e = bestRoadEdge(state, p);
-      if (e == null) return { type: 'endRoadBuilding' };
-      return { type: 'placeRoad', edge: e };
+      const edge = chooseRoad(state, p, level, rand);
+      return edge == null ? { type: 'endRoadBuilding' } : { type: 'placeRoad', edge };
     }
     case 'main':
-      return mainAction(state, p, memo);
+      return mainAction(state, p, level, rand, memo);
     default:
       return null;
   }
 }
 
-function mainAction(state, p, memo) {
-  const me = state.players[p];
-  const hand = me.hand;
-  const left = piecesLeft(state, p);
-
-  if (state.trade && state.trade.from === p) {
-    const t = state.trade;
-    // Hands may have changed since the offer (e.g. a human bank-traded and then dropped out).
-    if (!afford(hand, t.give)) return { type: 'cancelTrade' };
-    // Give humans time to edit the deal even if another bot answers first.
-    const waiting = Object.keys(t.responses).length < state.players.length - 1;
-    if (waiting && memo.offerTime != null && (memo.now || Date.now)() - memo.offerTime < 20000) return null;
-    const acc = Object.entries(t.responses).find(([o, r]) => r === 'accept' && afford(state.players[o].hand, t.want));
-    if (acc) return { type: 'confirmTrade', id: t.id, with: Number(acc[0]) };
-    for (const [seat, counter] of Object.entries(t.counters)) {
-      const from = Number(seat);
-      if (evaluateOffer(state, p, { ...counter, from })) {
-        return { type: 'confirmTrade', id: t.id, with: from, counterId: counter.id };
-      }
-    }
-    return { type: 'cancelTrade' };
-  }
-
-  // Play development cards that are clearly useful
-  const devs = playableDev(state, p);
-  if (devs.includes('knight')) {
-    const onMine = GEO.hexes[state.raider].vertices.some((v) => state.buildings[v]?.owner === p);
-    const armyClose = me.knights + 1 >= 3 && state.largestArmy !== p;
-    if (onMine || armyClose) return { type: 'playDev', card: 'knight' };
-  }
+// Lower difficulties use a fixed build order. Rookies spend on roads before
+// checking if the same cards could have funded a settlement.
+function basicTurn(state, p, level, rand, devs) {
+  const hand = state.players[p].hand;
+  const costs = buildCosts(state, p);
+  const hasSite = costs.includes(COSTS.settlement);
   if (devs.includes('monopoly')) {
-    let best = null, bv = 0;
-    for (const r of RESOURCES) {
-      let t = 0;
-      state.players.forEach((o, i) => { if (i !== p) t += o.hand[r]; });
-      if (t > bv) { bv = t; best = r; }
-    }
-    if (bv >= 4) return { type: 'playDev', card: 'monopoly', resource: best };
+    const resource = bestBy(RESOURCES, r => level === 1 ? rand() : inCirculation(state, p, r));
+    if (level <= 2 || inCirculation(state, p, resource) >= 4) return { type: 'playDev', card: 'monopoly', resource };
   }
   if (devs.includes('yearOfPlenty')) {
-    const target = validCitySpots(state, p).length && left.city > 0 ? COSTS.city : COSTS.settlement;
-    const picks = [];
-    const h = { ...hand };
-    for (const [r, n] of Object.entries(target)) {
-      while (h[r] < n && picks.length < 2 && state.bank[r] - picks.filter((x) => x === r).length > 0) {
-        picks.push(r);
-        h[r]++;
-      }
-    }
-    while (picks.length < 2) {
-      const r = RESOURCES.find((x) => state.bank[x] - picks.filter((y) => y === x).length > 0);
-      if (!r) break;
-      picks.push(r);
-    }
-    if (picks.length === 2) return { type: 'playDev', card: 'yearOfPlenty', resources: picks };
+    const action = plentyFor(state, hand, costs[0] || {}, production(state, p));
+    if (action) return action;
   }
-  if (devs.includes('roadBuilding') && left.road >= 1 && bestRoadEdge(state, p) != null) {
-    return { type: 'playDev', card: 'roadBuilding' };
+  if (devs.includes('roadBuilding') && costs.includes(COSTS.road)) return { type: 'playDev', card: 'roadBuilding' };
+  const road = () => ({ type: 'placeRoad', edge: chooseRoad(state, p, level, rand) });
+  const canRoad = costs.includes(COSTS.road) && canAfford(hand, COSTS.road);
+  if (canRoad && (level === 1 || level === 2 && rand() < 0.4)) return road();
+  if (costs.includes(COSTS.city) && canAfford(hand, COSTS.city)) {
+    const vertex = chooseSite(validCitySpots(state, p), siteScorer(state, p, level, true), level, rand);
+    return { type: 'placeCity', vertex };
   }
-
-  // Build: city > settlement > dev > road
-  const cities = validCitySpots(state, p);
-  if (cities.length && left.city > 0 && afford(hand, COSTS.city)) {
-    return { type: 'placeCity', vertex: bestBy(cities, (v) => vertexValue(state, v)) };
+  if (hasSite && canAfford(hand, COSTS.settlement)) {
+    const vertex = chooseSite(validSettlementSpots(state, p), siteScorer(state, p, level), level, rand);
+    return { type: 'placeSettlement', vertex };
   }
-  const spots = validSettlementSpots(state, p);
-  if (spots.length && left.settlement > 0 && afford(hand, COSTS.settlement)) {
-    return { type: 'placeSettlement', vertex: bestBy(spots, (v) => vertexValue(state, v, p)) };
-  }
-  if (!spots.length && left.road > 0 && afford(hand, COSTS.road)) {
-    const e = bestRoadEdge(state, p);
-    const myRoads = 15 - left.road;
-    if (e != null && myRoads < 13) return { type: 'placeRoad', edge: e };
-  }
-  if (state.devDeck.length && afford(hand, COSTS.dev) && (cities.length === 0 || left.city === 0 || hand.ore > 3)) {
+  if (!hasSite && canRoad) return road();
+  if (costs.includes(COSTS.dev) && canAfford(hand, COSTS.dev)
+      && (level < 3 || !costs.includes(COSTS.city) || hand.ore > 3)) {
     return { type: 'buyDev' };
   }
-
-  // Trades that complete a build
-  const targets = [];
-  if (cities.length && left.city > 0) targets.push(COSTS.city);
-  if (spots.length && left.settlement > 0) targets.push(COSTS.settlement);
-  if (!spots.length && left.road > 0) targets.push(COSTS.road);
-  if (state.devDeck.length) targets.push(COSTS.dev);
-  for (const t of targets) {
-    const tr = tradeToward(state, p, t);
-    if (tr) return tr;
+  if (level === 1 && rand() < 0.5) return { type: 'endTurn' };
+  for (const cost of costs) {
+    if (hasSite && cost === COSTS.road) continue;
+    const trade = bankTradeFor(state, p, cost);
+    if (trade) return trade;
   }
+  return null;
+}
 
-  // Offer a simple 1:1 player trade once per turn when holding a surplus
-  if (memo.offeredTurn !== state.turnNumber && hasTradePartner(state, p)) {
-    const offer = simpleOffer(state, p, targets[0]);
-    if (offer) {
-      memo.offeredTurn = state.turnNumber;
-      memo.offerTime = (memo.now || Date.now)();
-      return offer;
-    }
+function mainAction(state, p, level, rand, memo) {
+  if (state.trade?.from === p) return resolveOffer(state, p, level, memo);
+  const hand = state.players[p].hand;
+  const devs = playableDev(state, p);
+  const knight = devs.includes('knight');
+  if (knight && claimsArmy(state, p)) return { type: 'playDev', card: 'knight' };
+
+  let target;
+  if (level >= 4) {
+    const plan = planTurn(state, p, level, devs);
+    if (plan.move) return plan.move;
+    target = plan.target;
+  } else {
+    const move = basicTurn(state, p, level, rand, devs);
+    if (move) return move;
+    target = buildCosts(state, p)[0];
   }
+  if (knight) return { type: 'playDev', card: 'knight' };
+  const offer = proposeTrade(state, p, level, target, memo);
+  if (offer) return offer;
 
-  // Hold too many cards? dump into the bank
   if (handTotal(hand) > 7) {
     const ratios = tradeRatios(state, p);
-    const r = bestBy(RESOURCES.filter((x) => hand[x] >= ratios[x]), (x) => hand[x] - ratios[x]);
-    if (r) {
-      const get = bestBy(RESOURCES.filter((x) => x !== r && state.bank[x] > 0), (x) => -hand[x]);
-      if (get) return { type: 'bankTrade', give: r, get };
+    const reserve = r => level >= 4 ? target?.[r] || 0 : 0;
+    const give = bestBy(RESOURCES.filter(r => hand[r] - reserve(r) >= ratios[r]), r => hand[r] - ratios[r]);
+    if (give) {
+      const get = bestBy(RESOURCES.filter(r => r !== give && state.bank[r] > 0), r => reserve(r) - hand[r]);
+      if (get) return { type: 'bankTrade', give, get };
     }
   }
   return { type: 'endTurn' };
-}
-
-function simpleOffer(state, p, target) {
-  if (!target) return null;
-  const hand = state.players[p].hand;
-  const need = RESOURCES.find((r) => (target[r] || 0) > hand[r]);
-  if (!need) return null;
-  const give = bestBy(RESOURCES.filter((r) => r !== need && hand[r] - (target[r] || 0) >= 2), (r) => hand[r]);
-  if (!give) return null;
-  const g = emptyHand();
-  g[give] = 1;
-  const w = emptyHand();
-  w[need] = 1;
-  return { type: 'offerTrade', give: g, want: w };
-}
-
-// Ask for one of the proposed goods in exchange for a spare of our own.
-function counterOffer(state, p, t) {
-  const hand = state.players[p].hand;
-  const ask = bestBy(RESOURCES.filter((r) => t.give[r]), (r) => -hand[r]);
-  const spare = bestBy(RESOURCES.filter((r) => !t.give[r] && hand[r] >= 2),
-    (r) => hand[r] + (t.want[r] ? 2 : 0));
-  if (!spare || !ask) return null;
-  const give = { ...emptyHand(), [spare]: 1 };
-  const want = { ...emptyHand(), [ask]: 1 };
-  if (!evaluateOffer(state, p, { from: t.from, give: want, want: give })) return null;
-  return { type: 'counterTrade', id: t.id, give, want };
-}
-
-function evaluateOffer(state, p, t) {
-  const hand = state.players[p].hand;
-  for (const r of RESOURCES) if (hand[r] < t.want[r]) return false;
-  if (publicVP(state, t.from) >= state.winPoints - 2) return false;
-  // value what we'd receive vs. give, based on scarcity in our hand
-  const prod = production(state, p);
-  const val = (r) => 1 + 2 / (1 + hand[r]) + (prod[r] === 0 ? 0.6 : 0);
-  let gain = 0, loss = 0;
-  for (const r of RESOURCES) {
-    gain += t.give[r] * val(r);
-    loss += t.want[r] * (val(r) - (hand[r] - t.want[r] >= 2 ? 0.5 : 0));
-  }
-  return gain > loss + 0.2;
 }

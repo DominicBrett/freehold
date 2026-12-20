@@ -1,0 +1,14 @@
+{
+  "name": "Master sees a two-road win before spending the same cards on a settlement",
+  "game": { "players": [{ "difficulty": 5 }, "Rival"], "winPoints": 5 },
+  "setup": {
+    "pieces": { "0": { "cities": [53], "settlements": [5], "roads": [[5, 4], [4, 3], [3, 2]] } },
+    "hands": { "0": { "timber": 2, "clay": 2, "wool": 1, "grain": 1 } },
+    "play": { "current": 0, "sub": "main", "turn": 7 }
+  },
+  "steps": [
+    { "expect": { "vp.0": 3, "roadLengths.0": 3 } },
+    { "bots": { "seats": [0], "maxSteps": 2 } },
+    { "expect": { "winner": 0, "longestRoad": 0, "roadLengths.0": 5, "vp.0": 5 } }
+  ]
+}

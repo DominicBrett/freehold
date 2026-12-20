@@ -3,7 +3,7 @@ import { BoardView, colorHex } from '../render/scene.js';
 import { GEO } from '../game/board.js';
 import {
   RESOURCES, RESOURCE_INFO, TERRAIN, COSTS, PIECE_LIMITS, DEV_INFO, PLAYER_COLORS, handTotal, isVPCard,
-  BANK_PER_RESOURCE, WIN_POINTS, emptyHand, DEFAULT_COLORS,
+  BANK_PER_RESOURCE, WIN_POINTS, emptyHand, DEFAULT_COLORS, BOT_LEVELS, DEFAULT_BOT_DIFFICULTY, botLevel,
 } from '../game/constants.js';
 import {
   validSettlementSpots, validRoadSpots, validCitySpots, validRaiderHexes, stealTargets,
@@ -439,6 +439,16 @@ function showPracticeSetup() {
     <h2>Practice vs bots</h2>
     <label class="field">Opponents</label>
     <div class="row" data-n>${[1, 2, 3].map((n) => `<button class="btn ${n === 3 ? '' : 'secondary'} small" data-v="${n}">${n} bot${n > 1 ? 's' : ''}</button>`).join('')}</div>
+    <fieldset class="bot-levels">
+      <legend>Bot difficulty</legend>
+      <div>${BOT_LEVELS.map(({ level, name }) => `
+        <label class="btn small">
+          <input type="radio" name="difficulty" value="${level}" ${level === DEFAULT_BOT_DIFFICULTY ? 'checked' : ''}>
+          <b>${level}</b> ${name}
+        </label>`).join('')}
+      </div>
+      <div class="muted" data-level-info aria-live="polite">${botLevel(DEFAULT_BOT_DIFFICULTY).description}</div>
+    </fieldset>
     <label class="field">Points to win</label>
     <div class="row" data-vp>${[8, 10, 12].map((n) => `<button class="btn ${n === 10 ? '' : 'secondary'} small" data-v="${n}">${n}</button>`).join('')}</div>
     <div class="actions"><button class="btn secondary" data-close>Cancel</button><button class="btn" data-go>Start game ${icon('arrow')}</button></div>`, {
@@ -451,11 +461,16 @@ function showPracticeSetup() {
       }));
       group('[data-n]', (v) => (n = v));
       group('[data-vp]', (v) => (vp = v));
+      const difficulty = () => Number(m.querySelector('[name=difficulty]:checked').value);
+      m.querySelector('.bot-levels').onchange = () => {
+        m.querySelector('[data-level-info]').textContent = botLevel(difficulty()).description;
+      };
       m.querySelector('[data-go]').onclick = async () => {
+        const level = difficulty();
         close();
         const s = new HostSession({ profile: app.profile, online: false, maxPlayers: n + 1, winPoints: vp, name: 'Practice' });
         await s.open();
-        for (let i = 0; i < n; i++) s.addBot();
+        for (let i = 0; i < n; i++) s.addBot(level);
         attachSession(s);
         s.start();
       };
@@ -712,6 +727,15 @@ function showLobby() {
   renderLobby();
 }
 
+function botDifficultyControl(seat, i, isHost) {
+  if (seat.kind !== 'bot') return '';
+  const selected = botLevel(seat.difficulty);
+  if (!isHost) return `<div class="bot-level">${selected.level} · ${selected.name}</div>`;
+  return `<select class="bot-level" data-difficulty="${i}" aria-label="Difficulty for ${esc(seat.profile.name)}" title="${selected.description}">
+    ${BOT_LEVELS.map(({ level, name }) => `<option value="${level}" ${level === selected.level ? 'selected' : ''}>${level} · ${name}</option>`).join('')}
+  </select>`;
+}
+
 function renderLobby() {
   const s = app.session;
   if (!s || !s.lobby) return;
@@ -725,6 +749,7 @@ function renderLobby() {
       <div style="flex:1;min-width:0">
         <div class="nm">${esc(seat.profile.name)} ${i === s.mySeat ? '<span class="muted">(you)</span>' : ''}</div>
         <div class="sub">${seat.host ? '👑 Host · ' : ''}${seat.kind === 'bot' ? '🤖 Bot · ' : ''}${esc(AVATARS[seat.profile.avatar].name)}</div>
+        ${botDifficultyControl(seat, i, s.isHost)}
       </div>
       ${i === s.mySeat ? '<button class="btn secondary small" data-edit>Edit</button>' : muteButton(i)}
       ${s.isHost && i > 0 ? `<button class="btn danger small" data-kick="${i}" title="Remove">✕</button>` : ''}
@@ -749,6 +774,12 @@ function renderLobby() {
   });
   seatsEl.querySelectorAll('[data-kick]').forEach((b) => (b.onclick = () => s.removeSeat(Number(b.dataset.kick))));
   seatsEl.querySelectorAll('[data-addbot]').forEach((b) => (b.onclick = () => s.addBot()));
+  seatsEl.querySelectorAll('[data-difficulty]').forEach((select) => {
+    select.onchange = () => {
+      s.setBotDifficulty(Number(select.dataset.difficulty), Number(select.value));
+      seatsEl.querySelector(`[data-difficulty="${select.dataset.difficulty}"]`)?.focus();
+    };
+  });
 
   const bar = ui.querySelector('[data-bar]');
   bar.innerHTML = `
@@ -1226,7 +1257,7 @@ function updatePlayers() {
         ${active ? '<div class="turn-arrow"></div>' : ''}
         ${avatarHTML(p.avatar, p.color, 44)}
         <div class="info">
-          <div class="nm"><span title="${esc(p.name)}">${esc(p.name)}</span>${offline ? '<small>Offline</small>' : p.isBot ? '<small>Bot</small>' : i === me() ? '<small class="self">You</small>' : ''}${muteButton(i)}</div>
+          <div class="nm"><span title="${esc(p.name)}">${esc(p.name)}</span>${offline ? '<small>Offline</small>' : p.isBot ? `<small title="${botLevel(p.difficulty).name}">Bot ${botLevel(p.difficulty).level}</small>` : i === me() ? '<small class="self">You</small>' : ''}${muteButton(i)}</div>
           <div class="stats">
             <span title="Resource cards">${icon('cards')} ${p.handCount}</span>
             <span title="Development cards">${icon('dev')} ${p.devCount}</span>

@@ -89,7 +89,9 @@ the setup to pin the terrain or numbers a scenario relies on.
 }
 ```
 
-`game.players` is a count (2–4) or a list of names. Without a `setup.play`, the
+`game.players` is a count (2–4) or a list of names or player objects. A player
+such as `{ "name": "Rival", "difficulty": 5 }` sets that bot's level. Levels
+range from 1 to 5 and default to 3. Without a `setup.play`, the
 game starts in the setup phase (snake-order placement).
 
 ### Setup keys

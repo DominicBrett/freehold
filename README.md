@@ -24,11 +24,23 @@ All versions are on the [Releases page](https://github.com/DominicBrett/freehold
 
 - **Host:** Choose **Play online**, then **Host a lobby**, then **Create lobby**. Send your friends the 6-letter lobby code.
 - **Join:** Choose **Play online**, then **Join by code**, and type in the code. You can also pick the lobby from the list.
-- **Play alone:** Choose **Practice vs bots**.
+- **Play alone:** Choose **Practice vs bots** and set one difficulty for all opponents.
 
 Everyone needs an internet connection to play online. There are no accounts and nothing to sign up for.
 
 To uninstall, open **Settings → Apps** in Windows, find **FREEHOLD** and click **Uninstall**.
+
+### Bot difficulty
+
+In an online lobby, the host can add a bot and choose its level beside its name. Everyone can see the levels. They stay fixed during play and carry over to a rematch. New bots and stand-ins for disconnected players default to **3 · Skilled**.
+
+| Level | How it plays |
+| --- | --- |
+| 1 · Rookie | Picks weak sites and accepts any legal trade it can afford. |
+| 2 · Casual | Makes frequent mistakes but expects at least as many cards as it gives. |
+| 3 · Skilled | Favors productive sites and keeps resources for imminent cities and settlements. |
+| 4 · Expert | Plans expansion, competes for awards and watches the leader when trading. |
+| 5 · Master | Plans multi-step wins, combines development cards with harbor trades and weighs the resources a rival would gain. |
 
 ### Exploring the island
 

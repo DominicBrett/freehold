@@ -1,0 +1,20 @@
+{
+  "name": "Only Rookie will swap a big pile of ore for a single card",
+  "game": { "players": ["Trader", { "difficulty": 1 }, { "difficulty": 2 }, { "difficulty": 5 }] },
+  "setup": {
+    "hands": { "0": { "wool": 1 }, "1": { "ore": 6 }, "2": { "ore": 6 }, "3": { "ore": 6 } },
+    "play": { "current": 0, "sub": "main", "turn": 3 }
+  },
+  "steps": [
+    { "act": { "type": "offerTrade", "give": { "wool": 1 }, "want": { "ore": 3 } } },
+    { "bots": { "seats": [1, 2, 3], "until": { "trade.responses": { "$len": 3 } }, "maxSteps": 3 } },
+    { "expect": {
+      "trade.responses.1": "accept",
+      "trade.responses.2": "counter",
+      "trade.counters.2.give.ore": 1,
+      "trade.responses.3": { "$ne": "accept" }
+    } },
+    { "act": { "type": "confirmTrade", "with": 1, "id": 1 } },
+    { "expect": { "players.0.hand.ore": 3, "players.1.hand.ore": 3 } }
+  ]
+}

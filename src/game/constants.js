@@ -96,6 +96,18 @@ export const PLAYER_COLORS = [
 
 export const DEFAULT_COLORS = ['azure', 'crimson', 'amber', 'black'];
 
+export const BOT_LEVELS = [
+  { level: 1, name: 'Rookie', description: 'Picks poor sites and accepts any trade it can pay for.' },
+  { level: 2, name: 'Casual', description: 'Often misses good moves, but expects a fair number of cards.' },
+  { level: 3, name: 'Skilled', description: 'Builds on productive tiles and protects resources for its next build.' },
+  { level: 4, name: 'Expert', description: 'Plans expansions, competes for awards and avoids helping the leader.' },
+  { level: 5, name: 'Master', description: 'Looks several moves ahead for wins and weighs what rivals gain from a trade.' },
+];
+export const DEFAULT_BOT_DIFFICULTY = 3;
+export function botLevel(difficulty) {
+  return BOT_LEVELS.find(b => b.level === difficulty) ?? BOT_LEVELS[DEFAULT_BOT_DIFFICULTY - 1];
+}
+
 export function emptyHand() {
   return { timber: 0, clay: 0, wool: 0, grain: 0, ore: 0 };
 }
