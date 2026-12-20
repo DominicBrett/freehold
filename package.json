@@ -36,6 +36,7 @@
       "dist/app.js",
       "dist/styles.css",
       "dist/art/*.png",
+      "dist/art/*.svg",
       "src/main/**/*",
       "build/icon.png",
       "package.json"

@@ -1,5 +1,5 @@
 // Electron main process for FREEHOLD.
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, screen } = require('electron');
 const path = require('path');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -13,17 +13,21 @@ if (profileArg) {
 }
 
 function createWindow() {
+  // Keep a usable restore size when leaving fullscreen on a smaller display.
+  const area = screen.getPrimaryDisplay().workAreaSize;
   const win = new BrowserWindow({
-    width: 1600,
-    height: 920,
-    minWidth: 1100,
-    minHeight: 680,
+    width: Math.min(1600, area.width),
+    height: Math.min(920, area.height),
+    minWidth: Math.min(1100, area.width),
+    minHeight: Math.min(680, area.height),
+    fullscreen: true,
     backgroundColor: '#0e1a26',
     title: 'FREEHOLD',
     icon: path.join(__dirname, '../../build/icon.png'),
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -31,10 +35,7 @@ function createWindow() {
     },
   });
   Menu.setApplicationMenu(null);
-  win.once('ready-to-show', () => {
-    win.maximize();
-    win.show();
-  });
+  win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -44,6 +45,14 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, '../../dist/index.html'));
 }
+
+ipcMain.handle('window:fullscreen', ({ sender }, toggle) => {
+  const win = BrowserWindow.fromWebContents(sender);
+  if (!win) return false;
+  const next = toggle ? !win.isFullScreen() : win.isFullScreen();
+  if (toggle) win.setFullScreen(next);
+  return next;
+});
 
 app.whenReady().then(createWindow);
 app.on('window-all-closed', () => app.quit());

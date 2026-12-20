@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="36" viewBox="0 0 32 36">
+  <defs>
+    <linearGradient id="edge" x1=".1" x2=".75" y1="0" y2="1">
+      <stop stop-color="#fffde0"/><stop offset=".45" stop-color="#ffdf8b"/>
+      <stop offset=".62" stop-color="#ac692d"/><stop offset=".85" stop-color="#ffe499"/>
+      <stop offset="1" stop-color="#d9a453"/>
+    </linearGradient>
+    <path id="point" d="M2 2 27 18 17 19 24 29 22 33 18 31 12 21 6 29Z"/>
+  </defs>
+  <use href="#point" transform="translate(1 2)" stroke="#000" opacity=".5" stroke-width="2"/>
+  <use href="#point" fill="url(#edge)" stroke="#130f0a" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke"/>
+  <path d="M3 4 7 26 12 18Z" fill="#fffce5"/>
+  <path d="M5.5 8 21 17 14 17 8 23Z" fill="#0a3039"/>
+  <path d="m6 9 12 7-5 .3Z" fill="#31777b"/>
+  <path d="m14 18 7.8 12.7" stroke="#fff9ca" stroke-width="1.2"/>
+  <path d="m13 14 4 4-3 3-4-4Z" fill="#45c8bc" stroke="#fff2ac" stroke-width="1.2"/>
+</svg>

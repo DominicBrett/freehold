@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="38" viewBox="0 0 36 38">
+  <defs>
+    <linearGradient id="edge" x1=".1" x2=".75" y1="0" y2="1">
+      <stop stop-color="#fffde0"/><stop offset=".45" stop-color="#e5fff9"/>
+      <stop offset=".62" stop-color="#21988d"/><stop offset=".85" stop-color="#ffe499"/>
+      <stop offset="1" stop-color="#d9a453"/>
+    </linearGradient>
+    <path id="point" d="M2 2 27 18 17 19 24 29 22 33 18 31 12 21 6 29Z"/>
+  </defs>
+  <use href="#point" transform="translate(1 2)" stroke="#000" opacity=".5" stroke-width="2"/>
+  <use href="#point" fill="url(#edge)" stroke="#130f0a" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke"/>
+  <path d="M3 4 7 26 12 18Z" fill="#fffce5"/>
+  <path d="M5.5 8 21 17 14 17 8 23Z" fill="#08726e"/>
+  <path d="m6 9 12 7-5 .3Z" fill="#84fff1"/>
+  <path d="m14 18 7.8 12.7" stroke="#fff9ca" stroke-width="1.2"/>
+  <path d="m13 14 4 4-3 3-4-4Z" fill="#ffce56" stroke="#fff2ac" stroke-width="1.2"/>
+  <path d="m25 3 1.6 5.4 5.4 1.6-5.4 1.6L25 17l-1.6-5.4L18 10l5.4-1.6Z" stroke="#12212a" fill="#fff2b9"/>
+</svg>

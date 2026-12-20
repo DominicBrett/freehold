@@ -724,7 +724,7 @@ export class BoardView {
     const id = this.pickAt(e);
     if (id === this.hover) return;
     this.hover = id;
-    this.canvas.style.cursor = id != null ? 'pointer' : '';
+    this.canvas.style.cursor = id != null ? 'var(--aim)' : '';
     if (this.ghost) {
       if (id == null) this.ghost.visible = false;
       else {
