@@ -83,6 +83,10 @@ app.whenReady().then(async () => {
     s.broadcastLobby();
     check(!q('[data-difficulty="0"]'), 'no difficulty for humans');
     const first = q('[data-difficulty="1"]');
+    check(getComputedStyle(first).appearance === 'base-select', 'themed difficulty picker');
+    for (const control of [first, first.options[0]]) {
+      check(getComputedStyle(control).cursor.includes('needle-lit.svg'), 'custom cursor on difficulty control');
+    }
     first.value = '1';
     first.dispatchEvent(new Event('change'));
     click('[data-kick="3"]');
@@ -91,6 +95,13 @@ app.whenReady().then(async () => {
     check(q('[data-seats]').scrollWidth <= q('[data-seats]').clientWidth, 'seats fit');
   `);
   await shot('bot-lobby');
+  await web.executeJavaScript("document.querySelector('[data-difficulty]').showPicker()", true);
+  await run("check(q('select:open'), 'open the themed difficulty menu')");
+  await shot('difficulty');
+  web.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  web.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+  await sleep(100);
+  await run("check(!q('select:open') && a.screen === 'lobby', 'Escape only closes the picker')");
   await run(`
     s.online = false;
     click('[data-start]');

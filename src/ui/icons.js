@@ -1,5 +1,8 @@
 // A single set of line icons for the menu, roster and action bar.
 const paths = {
+  continue: 'M4 10a8 8 0 1 1 1 7M4 4v6h6m1-2 6 4-6 4Z',
+  save: 'M5 3h14v18l-7-5-7 5ZM9 7h6',
+  lock: 'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
   menu: 'M3 5h18M3 12h18M3 19h18',
   online: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM2 12h20M12 2c-6 6-6 14 0 20 6-6 6-14 0-20Z',
   practice: 'M2 20 10 5l8 15ZM6 13l3 1 2-2 3 1M14 8l2-4 7 16h-3',

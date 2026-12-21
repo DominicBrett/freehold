@@ -4,6 +4,7 @@ import { HostSession, ClientSession, PROTOCOL } from '../src/net/session.js';
 import { PLAYER_COLORS } from '../src/game/constants.js';
 import { matchRecord, summarize } from '../src/game/matches.js';
 import { saveResult, loadMatches } from '../src/renderer/history.js';
+import { saveGame, savedGames, forgetGame, rememberTable } from '../src/renderer/saves.js';
 
 // Keep both session implementations and replace only the network transport.
 async function table(options = {}) {
@@ -70,11 +71,7 @@ test('host and rejoining guest save the same match once from their own seats, in
   host.state.players[2].dev = [{ type: 'market', turn: 1 }];
   host.state.players[2].hand.ore = 3;
   host.state.players[2].hand.grain = 2;
-  const data = new Map();
-  const storage = {
-    get length() { return data.size; }, key: i => Array.from(data.keys())[i],
-    getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v),
-  };
+  const storage = memoryStorage();
   returned.on('state', view => saveResult(returned, view, storage));
   now += 125000;
   returned.act({ type: 'placeCity', vertex: 30 });
@@ -89,6 +86,7 @@ test('host and rejoining guest save the same match once from their own seats, in
   host.broadcastState();
   host.onPeerLeave('guest');
   const late = await join('guest');
+  assert.equal(matchRecord(late, late.view).winner, late.mySeat, 'disconnecting after the finish preserves a real win');
   saveResult(late, late.view, storage);
   const matches = loadMatches(storage);
   assert.equal(matches.length, 1);
@@ -115,6 +113,30 @@ test('host and rejoining guest save the same match once from their own seats, in
   assert.equal(host.match.players[2].bankTrades, 0);
   assert.equal(host.match.players[2].playerTrades, 0);
   assert.equal(loadMatches(storage).length, 1, 'unfinished rematch');
+  host.leave();
+});
+
+test('an offline seat winning at the start of its turn does not earn a win on a late rejoin', async () => {
+  const { host, join } = await table({ online: true, turnTimer: 0, winPoints: 5 });
+  const guest = await join('guest');
+  host.start();
+  playFrom(host, 0, 'main');
+  const storage = memoryStorage();
+  host.onPeerLeave('guest');
+  saveResult(guest, guest.view, storage);
+  assert.equal(loadMatches(storage).length, 0);
+
+  // A road cut can give another player Grand Road on someone else's turn.
+  host.state.buildings = { 1: { owner: 1, type: 'city' }, 2: { owner: 1, type: 'settlement' } };
+  host.state.longestRoad = 1;
+  host.state.roadLengths[1] = 5;
+  host.act({ type: 'endTurn' });
+  assert.equal(host.view.winner, 1);
+  const late = await join('guest');
+  assert.equal(late.view.phase, 'ended');
+  saveResult(late, late.view, storage);
+  assert.equal(loadMatches(storage).length, 0, 'the game ended while this player was away');
+  assert.equal(summarize([matchRecord(host, host.view)]).games, 1, 'connected players keep their result');
   host.leave();
 });
 
@@ -374,7 +396,7 @@ test('bots and disconnected players have no timer', async () => {
   assert.equal(host.view.timer, null);
   advance(61000);
   host.checkTimer();
-  assert.equal(host.state.sub, 'roll', 'the bot that took over is not forced by the clock');
+  assert.equal(host.state.sub, 'roll', 'reserved seats are not forced by the turn clock');
   host.leave();
 });
 
@@ -394,11 +416,208 @@ test('a player who reconnects mid-turn gets back the time they had left', async 
   advance(50000);
   host.onPeerLeave('remote');
   advance(20000);
-  assert.equal(host.checkTimer(), false, 'the bot standing in is never forced');
+  assert.equal(host.checkTimer(), false, 'a reserved seat keeps its time');
   await host.onHello({ v: PROTOCOL, token: 'remote', profile: remote.profile }, 'remote');
   assert.equal(host.view.timer.remaining, 10000);
   assert.equal(host.checkTimer(), false);
   assert.equal(host.state.current, seat);
   assert.equal(host.chat.some((m) => m.text.endsWith('ran out of time.')), false);
   host.leave();
+});
+
+test('a dropped player keeps their seat for exactly five minutes, then a level 3 bot plays permanently', async () => {
+  const { host, remote, advance } = await timedTable();
+  host.start();
+  playFrom(host, remote.mySeat, 'roll');
+  host.onPeerLeave('remote');
+  assert.equal(host.publicLobby().seats[1].rejoinMs, 300000);
+  assert.equal(host.chat.at(-1).notice, 'disconnect');
+  advance(299999);
+  host.onPeerLeave('remote'); // duplicate drop cannot extend the reservation
+  host.checkRejoins();
+  assert.equal(host.publicLobby().seats[1].rejoinMs, 1);
+  assert.equal(host.findBotMove(), null);
+  remote.act({ type: 'roll' });
+  assert.equal(host.state.sub, 'roll');
+  advance(1);
+  let reply;
+  host.net.welcome[0] = d => { reply = d; };
+  await host.onHello({ v: PROTOCOL, token: 'remote' }, 'new-peer');
+  assert.equal(reply.ok, false, 'expiry wins even if the timer callback was delayed');
+  const seat = host.publicLobby().seats[1];
+  assert.equal(seat.kind, 'bot');
+  assert.equal(seat.difficulty, 3);
+  assert.equal(seat.rejoinMs, undefined);
+  assert.equal(host.view.players[1].isBot, true);
+  assert.equal(host.view.players[1].difficulty, 3);
+  assert.equal(host.chat.at(-1).notice, 'takeover');
+  assert.deepEqual(host.findBotMove(), { seat: 1, action: { type: 'roll' } });
+  host.leave();
+});
+
+test('a new connection must own the seat and cannot evict another connected player', async () => {
+  const { host, remote, advance } = await timedTable();
+  host.start();
+  playFrom(host, 1);
+  let reply;
+  host.net.welcome[0] = d => { reply = d; };
+  const hello = { v: PROTOCOL, token: 'remote', profile: remote.profile };
+  await host.onHello(hello, 'replacement');
+  assert.equal(reply.ok, false);
+  advance(15000);
+  host.onPeerLeave('remote');
+  advance(299999);
+  await host.onHello({ ...hello, token: 'impostor' }, 'replacement');
+  assert.equal(reply.ok, false);
+  await host.onHello(hello, 'replacement');
+  assert.equal(reply.seat, 1);
+  assert.doesNotMatch(JSON.stringify(reply), /"token"|"claimHash"|"peerId"|"pwHash"|"rejoinMs"/);
+  assert.equal(host.view.timer.remaining, 45000);
+  advance(1000);
+  host.checkRejoins();
+  assert.equal(host.lobby.seats[1].kind, 'human');
+  assert.equal(host.chat.at(-1).notice, 'rejoin');
+  host.leave();
+});
+
+function memoryStorage() {
+  const data = new Map();
+  return {
+    get length() { return data.size; }, key: i => Array.from(data.keys())[i],
+    getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k),
+  };
+}
+
+test('practice saves round-trip private state, trades, progress and match identity separately from history', async () => {
+  const { host } = await table({ name: 'Practice' });
+  host.scheduleBots = () => {};
+  host.addBot(5);
+  host.start();
+  playFrom(host, 0, 'main');
+  host.state.players[0].hand.wool = 1;
+  host.state.bank.wool--;
+  host.act({ type: 'offerTrade', give: { wool: 1 }, want: { grain: 1 } });
+  const storage = memoryStorage();
+  saveGame(host, storage);
+  assert.equal(loadMatches(storage).length, 0);
+  const original = structuredClone(host.state);
+  host.act({ type: 'cancelTrade' });
+  host.leave();
+  storage.setItem('freehold.continue.v1.BROKEN', '{');
+  const saves = savedGames(storage);
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].lobby.name, 'Vs Bots', 'old offline saves use the new label');
+  const restored = HostSession.restore(saves[0].data);
+  await restored.open();
+  assert.deepEqual(restored.state, original);
+  assert.deepEqual(restored.match, host.match);
+  assert.equal(restored.view.players[1].hand, null);
+  assert.equal(restored.view.players[1].difficulty, 5);
+  assert.equal(restored.act({ type: 'cancelTrade' }), null);
+  saveGame(restored, storage);
+  assert.equal(savedGames(storage).length, 1);
+  forgetGame(restored.lobby, storage);
+  assert.deepEqual(savedGames(storage), []);
+  restored.leave();
+});
+
+test('a paused online game reserves the same seats and freezes discards, turn clocks and elapsed time', async () => {
+  const { host, advance } = await timedTable();
+  host.pwHash = 'password verifier';
+  host.lobby.locked = true;
+  host.start();
+  playFrom(host, 0);
+  advance(20000);
+  Object.assign(host.state, { sub: 'discard', discards: { 1: 4 }, dice: [3, 4] });
+  host.state.players[1].hand.ore = 8;
+  host.state.bank.ore -= 8;
+  host.broadcastState();
+  advance(10000);
+  host.onPeerLeave('remote');
+  advance(60000);
+  const storage = memoryStorage();
+  rememberTable(host.lobby, storage);
+  assert.equal(savedGames(storage)[0].data, undefined);
+  assert.doesNotMatch(storage.getItem(storage.key(0)), /token|password|hand|peerId|deck|seats/i);
+  saveGame(host, storage);
+  const data = savedGames(storage)[0].data;
+  assert.doesNotMatch(JSON.stringify(data), /"peerId"|"chat"|"password"/);
+  assert.equal(data.lobby.seats[1].grace, 240000);
+  const net = host.net;
+  host.leave({ saved: true });
+  advance(3600000);
+  const next = HostSession.restore(data, { now: host.now });
+  next.net = net;
+  assert.equal(next.lobby.resuming, true);
+  assert.equal(next.lobby.id, host.lobby.id);
+  advance(3600000);
+  assert.equal(next.checkTimer(), false);
+  assert.equal(next.lobby.seats[1].kind, 'human');
+  next.resume();
+  assert.equal(next.now() - next.startedAt, 90000);
+  assert.equal(next.publicLobby().seats[1].rejoinMs, 240000);
+  assert.equal(next.findBotMove(), null);
+  let reply;
+  next.net.welcome[0] = d => { reply = d; };
+  const hello = { v: PROTOCOL, token: 'remote' };
+  await next.onHello(hello, 'replacement');
+  assert.equal(reply.ok, false);
+  await next.onHello({ ...hello, pw: 'password verifier' }, 'replacement');
+  assert.equal(reply.seat, 1);
+  assert.equal(next.view.timer.remaining, 50000);
+  next.onRemoteAction({ type: 'discard', resources: { ore: 4 } }, 'replacement');
+  assert.equal(next.view.timer.remaining, 40000);
+  assert.equal(next.state.sub, 'moveRaider');
+  next.leave();
+});
+
+test('only the designated successor gets a private checkpoint and migration preserves an earlier disconnect', async () => {
+  const { host, join } = await table({ online: true, turnTimer: 60 });
+  host.scheduleBots = () => {};
+  let now = 1000000;
+  host.now = () => now;
+  const first = await join('first');
+  const second = await join('second');
+  const third = await join('third');
+  const backups = new Map();
+  host.net.backup = [(message, peer) => backups.set(peer, structuredClone(message))];
+  host.start();
+  playFrom(host, third.mySeat, 'main');
+  assert.ok(backups.get('first').snapshot);
+  assert.deepEqual(backups.get('second'), { next: 'first' });
+  assert.deepEqual(backups.get('third'), { next: 'first' });
+  assert.equal(backups.size, 3);
+  assert.equal(first.view.players[0].hand, null);
+  host.onPeerLeave('first');
+  now += 12000;
+  third.act({ type: 'setTradeOpen', open: false });
+  const { next, snapshot } = backups.get('second');
+  assert.equal(next, 'second');
+  assert.deepEqual(backups.get('third'), { next: 'second' });
+  assert.equal(snapshot.state.players[3].openToTrades, false);
+  assert.doesNotMatch(JSON.stringify(snapshot), /"token"|"password"|"chat"/);
+  assert.deepEqual(second.view.devDeck, []);
+  const game = structuredClone(host.state);
+  host.leave();
+  // Simulate loss of the host 3s after receipt, with a different wall clock.
+  second.now = () => 9000000;
+  second.next = next;
+  second.hello = { token: 'second' };
+  second.room = { getPeers: () => ({ third: {} }), onPeerJoin() {}, onPeerLeave() {}, leave() {} };
+  const noop = () => {};
+  second.net = Object.fromEntries(['seek', 'ready', 'hello', 'act', 'chat', 'emote', 'prof', 'lobby', 'state', 'backup']
+    .map(key => [key, [noop, noop]]));
+  const promoted = HostSession.takeOver(second, snapshot, 3000);
+  assert.equal(second.room, null);
+  assert.equal(promoted.mySeat, 2);
+  assert.equal(promoted.lobby.seats[2].host, true);
+  assert.equal(promoted.lobby.seats[0].host, false);
+  assert.equal(promoted.publicLobby().seats[0].rejoinMs, 300000);
+  assert.equal(promoted.publicLobby().seats[1].rejoinMs, 285000);
+  assert.equal(promoted.view.timer.remaining, 45000);
+  assert.equal(promoted.chat.at(-1).notice, 'host');
+  assert.equal(promoted.match.id, host.match.id);
+  assert.deepEqual(promoted.state, game);
+  assert.equal(promoted.view.players[0].hand, null);
+  promoted.leave();
 });

@@ -4,18 +4,18 @@ An original peer-to-peer hex-island trading and building game for Windows. You s
 
 ## Download and play (Windows)
 
-**[⬇ Download FREEHOLD for Windows](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Setup-1.1.0.exe)**
+**[⬇ Download FREEHOLD for Windows](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Setup-1.2.0.exe)**
 
 You don't need anything else installed. Steps:
 
-1. Click the download link above. Your browser saves `FREEHOLD-Setup-1.1.0.exe`, usually to your **Downloads** folder.
+1. Click the download link above. Your browser saves `FREEHOLD-Setup-1.2.0.exe`, usually to your **Downloads** folder.
 2. Open the file by double-clicking it.
 3. Windows may show a blue box saying **"Windows protected your PC"**. This happens because the game is new and not signed by a large company. Click **More info**, then **Run anyway**.
 4. Follow the installer. Click **Next** and then **Install**. The game starts when the installer finishes.
 5. To play again later, double-click **FREEHOLD** on your Desktop, or type `FREEHOLD` into the Windows search bar.
 
 **Prefer not to install anything?** Download the
-[portable version](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Portable-1.1.0.exe)
+[portable version](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Portable-1.2.0.exe)
 instead. It's a single file that runs when you double-click it. The first start takes a few seconds.
 
 All versions are on the [Releases page](https://github.com/DominicBrett/freehold/releases).
@@ -24,9 +24,19 @@ All versions are on the [Releases page](https://github.com/DominicBrett/freehold
 
 - **Host:** Choose **Play online**, then **Host a lobby**, then **Create lobby**. Send your friends the 6-letter lobby code.
 - **Join:** Choose **Play online**, then **Join by code**, and type in the code. You can also pick the lobby from the list.
-- **Play alone:** Choose **Practice vs bots** and set one difficulty for all opponents.
+- **Play alone:** Choose **Play vs bots** and set one difficulty for all opponents.
 
 Everyone needs an internet connection to play online. There are no accounts and nothing to sign up for.
+
+### Save, continue and reconnect
+
+- **Save & exit** is in the game menu under **Esc**. When playing against bots it saves your position on this device. Online, only the host can save and close the table for everyone.
+- **Continue game** appears on the title screen when you have saves or online tables to rejoin. Choose **Continue** beside **Vs Bots** or **Reopen** to host a saved match. The original code and password still work. Let friends return to their seats, then select **Continue game** in the lobby. Clocks stay paused while you wait.
+- **Rejoin** uses the same FREEHOLD profile on the same device. The game tries to reconnect when a link drops. After restarting, use **Continue game → Rejoin** or enter the original code under **Play online**. Changing your display name keeps your seat.
+- **Five minutes to return.** A countdown beside your name shows how long your seat is reserved. Other players can keep playing until the game needs your move. Your turn clock pauses while you are away. After five minutes, a level 3 bot takes over for the rest of the game. Saving pauses the countdown too.
+- **Leave game** passes hosting to another connected human if the host leaves. The crown marks the current host. The old host can return as a player. If you are the last human online, leaving saves the table locally.
+
+Use the same game build on every device. Saves and rejoin shortcuts are local to your FREEHOLD profile. Removing a shortcut keeps the live table open. Removing a saved game deletes that local copy.
 
 To uninstall, open **Settings → Apps** in Windows, find **FREEHOLD** and click **Uninstall**.
 
@@ -37,13 +47,13 @@ Choose **Tutorial** on the main menu for a guided, six-point game on the island.
 ### Stats and match history
 
 - **Stats** shows your win rate, streaks, average victory points, buildings, awards, trading, development cards and Robber activity. Production counts cards earned from dice rolls. The dice chart includes every player's rolls. Awards count when you hold them at the end.
-- **Match history** lists completed games newest first. Expand a game to see the final standings, hidden points, bot levels, your activity and the dice distribution. Filter either page by practice difficulty or by online play, including hosted and joined games.
-- Results are saved locally for this FREEHOLD profile when it receives the final score. Changing your display name keeps your history. A reconnect can recover the result while the host still has the match open. If the host has already closed the game or started a rematch, an offline player cannot retrieve the missing result. Older hosts provide final standings only.
+- **Match history** lists completed games newest first. Expand a game to see the final standings, hidden points, bot levels, your activity and the dice distribution. Filter either page by bot difficulty or by online play, including hosted and joined games.
+- Results are saved locally for this FREEHOLD profile. Changing your display name keeps your history. If the game ends while you’re disconnected, it counts as neither a win nor a loss for you. If you were connected at the finish but missed the final score, you can recover it by rejoining while the host still has the match open. Older hosts provide final standings only.
 - Tutorials and unfinished matches stay out of both pages. No account or history sync is required.
 
 ### Bot difficulty
 
-In an online lobby, the host can add a bot and choose its level beside its name. Everyone can see the levels. They stay fixed during play and carry over to a rematch. New bots and stand-ins for disconnected players default to **3 · Skilled**.
+In an online lobby, the host can add a bot and choose its level beside its name. Everyone can see the levels. They stay fixed during play and carry over to a rematch. New bots default to **3 · Skilled**. Bots taking over an expired seat always start at that level.
 
 | Level | How it plays |
 | --- | --- |
@@ -70,8 +80,7 @@ In an online lobby, the host can add a bot and choose its level beside its name.
 
 ### Features
 - **Online lobbies, peer to peer.** Host or browse lobbies and make them open or password protected. Players can also join by a 6-letter code. Peers find each other through public Nostr relays (via [Trystero](https://github.com/dmotz/trystero)), and the game traffic itself flows directly between players over encrypted WebRTC. No server needs to be run.
-- **The host is authoritative.** The host validates every move, and each player receives only what they are allowed to see. Other players' hands and the card deck stay hidden.
-- **Dropping out is handled.** If a player disconnects, a bot plays their seat until they rejoin from the lobby list.
+- **Host migration.** The host validates moves and sends each player a view with other hands and the deck hidden. One connected human receives a separate private recovery copy in memory, including hands and the deck, so they can take over if the host disappears. Play with people you trust. If both the host and that player lose their connections together, the others may need to reconnect or reopen a save.
 - **Bots** can fill seats, or you can practice offline against 1–3 bots. They take an unused blue, red, orange or black set of pieces. You can choose your own colour in your profile.
 - **Maps** are randomized from the standard 19-tile set. 6s and 8s are never adjacent, and there are 9 harbors (four 3:1 and five 2:1).
 - **Players** each get a unique portrait (16 to choose from) and colour, plus emotes and chat.
@@ -90,6 +99,7 @@ npm install
 npm test          # wildlife, routes, rules, harness and every tests/scenarios/**/*.json
 npm run build && npx --no-install electron tests/trading-ui.cjs  # offscreen Windows UI checks
 npx --no-install electron tests/progress-ui.cjs  # tutorial, stats and match history
+npx --no-install electron tests/recovery-ui.cjs  # three profiles, local signalling and real WebRTC
 npx --no-install electron tests/audio-ui.cjs  # check local playback after building
 npm start         # build the renderer and launch Electron
 npm run dist      # build release/FREEHOLD-Setup-*.exe and FREEHOLD-Portable-*.exe
@@ -119,7 +129,7 @@ npm run harness -- sim --games 100    # bot-only games and statistics
 | Path | What |
 |---|---|
 | `src/game/` | Pure rules engine (`rules.js`), board geometry and map generation (`board.js`), AI (`bot.js`) |
-| `src/net/session.js` | Lobby directory, host-authoritative host and client sessions |
+| `src/net/session.js`, `src/net/checkpoint.js` | Lobby directory, host and client sessions, recovery and migration |
 | `src/render/` | Three.js terrain, pieces, wildlife, road traffic and shipping |
 | `src/renderer/` | HTML, CSS and the app controller (menus, lobby, HUD) |
 | `src/audio/` | Soundtrack player, effects mixer, local recordings and credits |

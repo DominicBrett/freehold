@@ -55,6 +55,7 @@ export function matchRecord(session, view, now = Date.now()) {
       !view.players[me] || view.players[me].isBot || !Number.isInteger(view.winner) || !view.players[view.winner]) return null;
   const stats = view.match;
   const own = stats?.players?.[me];
+  if (own?.absentAtFinish || session.lobby?.seats?.[me]?.connected === false) return null;
   const details = own && stats.rolls?.length === 11 && Array.isArray(stats.rolls) ? counters() : null;
   if (details) {
     for (const k of Object.keys(details)) {

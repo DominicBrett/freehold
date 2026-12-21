@@ -4,7 +4,7 @@ import { icon } from '../ui/icons.js';
 import { avatarHTML, esc, resIcon } from './markup.js';
 import { loadMatches } from './history.js';
 
-const modes = { all: 'All games', practice: 'Practice vs bots', online: 'Online', host: 'Hosted', join: 'Joined' };
+const modes = { all: 'All games', practice: 'Vs Bots', online: 'Online', host: 'Hosted', join: 'Joined' };
 const date = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 const number = n => n.toLocaleString();
@@ -54,7 +54,7 @@ function overview(matches) {
         ['Cards stolen', tracked(t.steals)], ['Cards lost to theft', tracked(t.robbed)], ['Cards discarded', tracked(t.discarded)]])}
     </div>
     ${t.detailed ? `<div class="record-charts">${productionChart(t.production)}${diceChart(t.rolls)}</div>` : ''}
-    <p class="record-note">Production counts cards from dice rolls. Awards count when held at the end of a game.
+    <p class="record-note">Only games you finish count. Production counts cards from dice rolls. Awards count when held at the end of a game.
       ${t.detailed !== t.games ? `Detailed activity is available for ${t.detailed} of ${t.games} games. Older hosts provide final standings only.` : ''}</p>`;
 }
 
@@ -118,7 +118,7 @@ export function showRecords(ui, page, profile, back, practice) {
       <div class="records-filter">
         <div class="tabbar" aria-label="Game mode">${Object.entries(modes).map(([id, label]) =>
           `<button class="t" data-mode="${id}">${label}</button>`).join('')}</div>
-        <select data-level aria-label="Practice difficulty" hidden>
+        <select data-level aria-label="Bot difficulty" hidden>
           <option value="">All difficulties</option>
           ${BOT_LEVELS.map(b => `<option value="${b.level}">${b.name}</option>`).join('')}
         </select>
@@ -149,8 +149,8 @@ export function showRecords(ui, page, profile, back, practice) {
       body.innerHTML = `<div class="records-empty">${icon(page === 'stats' ? 'crown' : 'history')}
         <h2>${!all ? 'Local results unavailable' : 'No completed games yet'}</h2>
         <p>${!all ? 'Check that FREEHOLD can access local storage.' : all.length ? 'Try a different filter to see more results.' :
-          'Finish a practice or online game to see your stats and match history here. Tutorials and unfinished games don’t count.'}</p>
-        ${all && !all.length ? '<button class="btn" data-play>Practice vs bots</button>' : ''}</div>`;
+          'Finish a game against bots or online to see your stats and match history here. Tutorials and unfinished games don’t count.'}</p>
+        ${all && !all.length ? '<button class="btn" data-play>Play vs bots</button>' : ''}</div>`;
       body.querySelector('[data-play]')?.addEventListener('click', practice);
     } else if (page === 'stats') {
       body.innerHTML = overview(matches);

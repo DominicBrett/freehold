@@ -2,6 +2,7 @@
 import { BoardView, coastRadius } from '../render/scene.js';
 import { avatarHTML, esc, resIcon, teamAttrs } from './markup.js';
 import { saveResult } from './history.js';
+import { saveGame, rememberTable, forgetGame, savedGames } from './saves.js';
 import { showRecords } from './records.js';
 import { GEO } from '../game/board.js';
 import {
@@ -20,7 +21,8 @@ import { portrait, AVATARS, AVATAR_COUNT } from '../ui/avatars.js';
 import { audio } from '../audio/audio.js';
 import { devCardHTML } from '../ui/cards.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
+const REJOIN_TIMEOUT_MS = 12000;
 const $ = (sel, root = document) => root.querySelector(sel);
 const ui = $('#ui');
 const modalRoot = $('#modal-root');
@@ -185,6 +187,8 @@ function showTitle() {
   board.setMode(null);
   board.setAutoRotate(true);
   app.modeSig = null;
+  let saves = [];
+  try { saves = savedGames(); } catch { /* Play is still available without local storage. */ }
   ui.innerHTML = `
     <main class="title-screen">
       <div class="logo">
@@ -192,7 +196,8 @@ function showTitle() {
         <h1>FREEHOLD</h1>
       </div>
       <nav class="menu">
-        ${[['online','Play online'],['practice','Practice vs bots'],['tutorial','Tutorial'],['rules','How to play'],
+        ${saves.length ? `<button class="nav-item" data-act="continue">${icon('continue')}Continue game${icon('arrow')}</button>` : ''}
+        ${[['online','Play online'],['practice','Play vs bots'],['tutorial','Tutorial'],['rules','How to play'],
           ['stats','Stats'],['history','Match history'],['settings','Settings'],['quit','Quit game']].map(([id,label]) =>
           `<button class="nav-item" data-act="${id}">${icon(id)}${label}${icon('arrow')}</button>`).join('')}
       </nav>
@@ -203,6 +208,7 @@ function showTitle() {
       <div class="version">FREEHOLD &nbsp; / &nbsp; v${VERSION}</div>
     </main>`;
   ui.querySelector('[data-act="online"]').onclick = showOnline;
+  ui.querySelector('[data-act="continue"]')?.addEventListener('click', () => showSaves(saves));
   ui.querySelector('[data-act="practice"]').onclick = showPracticeSetup;
   ui.querySelector('[data-act="tutorial"]').onclick = startTutorial;
   ui.querySelector('[data-act="rules"]').onclick = showRules;
@@ -215,6 +221,66 @@ function showTitle() {
   ui.querySelector('[data-act="settings"]').onclick = showSettings;
   ui.querySelector('[data-act="quit"]').onclick = () => window.close();
   ui.querySelector('[data-act="profile"]').onclick = () => showProfileEditor();
+}
+
+function updateRejoinButtons() {
+  for (const row of modalRoot.querySelectorAll('[data-rejoin-code]')) {
+    const table = app.directory.lobbies.get(row.dataset.rejoinCode);
+    row.querySelector('[data-continue]').disabled = !table;
+    row.querySelector('[data-progress]').textContent = table ? `Hosted by ${table.host}` : 'No host online';
+  }
+}
+
+function showSaves(saves) {
+  if (saves.some(save => !save.data)) ensureDirectory();
+  openModal(`
+    <h2>Continue game</h2>
+    <div class="save-list">${saves.map(({ lobby, data, savedAt }, i) => {
+      const online = !data || data.online;
+      const state = data?.state;
+      const progress = !data ? '' :
+        `${state.phase === 'setup' ? 'Setup' : 'Turn ' + state.turnNumber} · ${state.players.length} players · ${state.winPoints} VP`;
+      return `<div class="saved-game" ${!data ? `data-rejoin-code="${esc(lobby.id)}"` : ''}>
+        ${icon(online ? 'online' : 'practice')}
+        <div><strong>${esc(lobby.name)}${online ? ' · ' + esc(lobby.id) : ''}</strong>
+          <small data-progress>${esc(progress)}</small><small>${esc(new Date(savedAt).toLocaleString())}</small>
+        </div>
+        <button class="btn small" data-continue="${i}">${!data ? 'Rejoin' : online ? 'Reopen' : 'Continue'}</button>
+        <button class="forget" data-forget="${i}" title="${data ? 'Delete save' : 'Forget table'}" aria-label="Remove ${esc(lobby.name)}">×</button>
+      </div>`;
+    }).join('')}</div>
+    <div class="actions"><button class="btn secondary" data-close>Back</button></div>`, {
+    key: 'saves',
+    onMount(m, close) {
+      updateRejoinButtons();
+      m.querySelectorAll('[data-continue]').forEach(b => b.onclick = async () => {
+        const { lobby, data } = saves[b.dataset.continue];
+        if (!data) {
+          close();
+          return lobby.locked ? askPasswordAndJoin(lobby.id, { rejoin: true }) : joinLobby(lobby.id, '', { rejoin: true });
+        }
+        try {
+          const session = HostSession.restore(data, { directory: data.online ? ensureDirectory() : null });
+          b.disabled = true;
+          await session.open();
+          close();
+          attachSession(session);
+        } catch (e) {
+          b.disabled = false;
+          toast(esc(e.message), { err: true });
+        }
+      });
+      m.querySelectorAll('[data-forget]').forEach(b => b.onclick = async () => {
+        const { lobby, data } = saves[b.dataset.forget];
+        if (!await confirmModal(data ? 'Delete saved game?' : 'Forget table?', data
+          ? `Delete the saved game for ${esc(lobby.name)} from this device?`
+          : `Remove the shortcut for ${esc(lobby.id)}? You can still join by code.`, 'Remove', true)) return;
+        forgetGame(lobby);
+        showTitle();
+        if (saves.length > 1) showSaves(savedGames());
+      });
+    },
+  });
 }
 
 // --------------------------------------------------------------------------
@@ -305,9 +371,11 @@ function showSettings() {
       refreshTrack();
       m.querySelector('[data-next-track]').onclick = () => audio.soundtrack.next();
       m.querySelectorAll('[data-vol]').forEach((inp) => {
+        inp.style.setProperty('--volume', inp.value + '%');
         inp.oninput = () => {
           const k = inp.dataset.vol;
           audio.set(k, inp.value / 100);
+          inp.style.setProperty('--volume', inp.value + '%');
           m.querySelector(`[data-val="${k}"]`).textContent = inp.value;
         };
         inp.onchange = () => audio.play('click');
@@ -427,6 +495,9 @@ function showRules() {
         <p><kbd>R</kbd> Roll &nbsp; <kbd>T</kbd> Trade &nbsp; <kbd>E</kbd> End turn</p>
         <p><kbd>1</kbd> Road &nbsp; <kbd>2</kbd> Settlement &nbsp; <kbd>3</kbd> City &nbsp; <kbd>4</kbd> Buy a development card</p>
         <p><kbd>Esc</kbd> cancels placement, closes a dialog or opens the game menu. Play continues while menus are open.</p>
+        <h3>Save or rejoin</h3>
+        <p>Choose <b>Save &amp; exit</b> when playing against bots or hosting online to pause the game. Open <b>Continue game</b> on the same device to resume. Friends can rejoin with the same code.</p>
+        <p>Leaving a live table passes the crown to another connected player. Rejoin from <b>Continue game</b> within five minutes. When the countdown beside your name ends, a level 3 bot takes over for the rest of the game.</p>
         <h3>Chat and emotes</h3>
         ${row(emoteArt(0), 'Say hello', `Press <kbd>Enter</kbd> for chat or choose ${icon('emote')} in the upper right to send an emote.`)}
         ${row(icon('mute'), 'Mute a player', 'Click the speaker beside their name in the lobby or standings. This hides their chat and emotes for you until you unmute them or leave. You still see trades and game events.')}
@@ -463,7 +534,7 @@ function showRules() {
 // --------------------------------------------------------------------------
 function showPracticeSetup() {
   openModal(`
-    <h2>Practice vs bots</h2>
+    <h2>Play vs bots</h2>
     <label class="field">Opponents</label>
     <div class="row" data-n>${[1, 2, 3].map((n) => `<button class="btn ${n === 3 ? '' : 'secondary'} small" data-v="${n}">${n} bot${n > 1 ? 's' : ''}</button>`).join('')}</div>
     <fieldset class="bot-levels">
@@ -495,7 +566,7 @@ function showPracticeSetup() {
       m.querySelector('[data-go]').onclick = async () => {
         const level = difficulty();
         close();
-        const s = new HostSession({ profile: app.profile, online: false, maxPlayers: n + 1, winPoints: vp, name: 'Practice' });
+        const s = new HostSession({ profile: app.profile, online: false, maxPlayers: n + 1, winPoints: vp, name: 'Vs Bots' });
         await s.open();
         for (let i = 0; i < n; i++) s.addBot(level);
         attachSession(s);
@@ -511,6 +582,7 @@ function showPracticeSetup() {
 function ensureDirectory() {
   if (!app.directory) {
     app.directory = new Directory();
+    app.directory.on('change', updateRejoinButtons);
     app.directory.start();
   }
   return app.directory;
@@ -548,7 +620,7 @@ function showOnline() {
     const code = ui.querySelector('[data-code]').value.trim().toUpperCase();
     if (code.length < 4) return toast('Enter a lobby code', { err: true });
     const known = dir.lobbies.get(code);
-    if (!known || known.locked) askPasswordAndJoin(code, !known);
+    if (!known || known.locked) askPasswordAndJoin(code, { unknown: !known });
     else joinLobby(code, '');
   };
   const draw = () => {
@@ -586,7 +658,7 @@ function showOnline() {
   const timer = setInterval(() => { if (app.screen !== 'online') { clearInterval(timer); off(); } else draw(); }, 2000);
 }
 
-function askPasswordAndJoin(id, unknown = false) {
+function askPasswordAndJoin(id, { unknown = false, rejoin = false } = {}) {
   openModal(`
     <h2>${unknown ? 'Join lobby' : 'Password required'}</h2>
     <p>${unknown ? `Joining lobby <b>${esc(id)}</b>. Leave the password empty if the lobby has none.` : 'This lobby is protected.'}</p>
@@ -595,32 +667,38 @@ function askPasswordAndJoin(id, unknown = false) {
     onMount: (m, close) => {
       const inp = m.querySelector('[data-pw]');
       inp.focus();
-      const go = () => { close(); joinLobby(id, inp.value); };
+      const go = () => { close(); joinLobby(id, inp.value, { rejoin }); };
       m.querySelector('[data-ok]').onclick = go;
       inp.onkeydown = (e) => { if (e.key === 'Enter') go(); };
     },
   });
 }
 
-async function joinLobby(id, password) {
+async function joinLobby(id, password, { rejoin = false } = {}) {
+  const directory = ensureDirectory();
+  const offline = 'The host is offline. You can rejoin when they reopen the table.';
+  // The host may have left while the password prompt was open.
+  if (rejoin && !directory.lobbies.has(id)) return toast(offline, { err: true, life: 5 });
   const closeWait = openModal(`<h2>Joining…</h2><p><span class="loading"></span>&nbsp; Connecting directly to the host's computer. This usually takes 2–10 seconds.</p><div class="actions"><button class="btn secondary" data-close>Cancel</button></div>`, { dismissable: false });
-  const s = new ClientSession({ profile: app.profile });
+  const s = new ClientSession({ profile: app.profile, directory });
+  const off = rejoin ? directory.on('change', () => {
+    if (!directory.lobbies.has(id)) s.close(offline);
+  }) : null;
   let cancelled = false;
-  const origClose = closeWait;
-  modalRoot.querySelector('[data-close]')?.addEventListener('click', () => { cancelled = true; s.leave(); });
+  modalRoot.lastElementChild.querySelector('[data-close]').addEventListener('click', () => { cancelled = true; s.leave(); });
   try {
-    await s.join(id, password);
-    origClose();
+    await s.join(id, password, rejoin ? REJOIN_TIMEOUT_MS : undefined);
+    closeWait();
     if (cancelled) return s.leave();
     audio.play('join');
     attachSession(s);
   } catch (e) {
-    origClose();
+    closeWait();
     if (!cancelled) {
       audio.play('error');
       openModal(`<h2>Couldn't join</h2><p>${esc(e.message)}</p><div class="actions"><button class="btn" data-close>OK</button></div>`);
     }
-  }
+  } finally { off?.(); }
 }
 
 function showHostDialog() {
@@ -671,9 +749,39 @@ function attachSession(s) {
   app.buildMode = null;
   app.unread.clear();
   app.myTurnNotified = -1;
+  const syncSeats = lobby => {
+    const now = Date.now();
+    app.rejoinEnds = lobby.seats.map(seat => seat.rejoinMs == null ? null : now + seat.rejoinMs);
+    if (s.online && lobby.started && !s.remembered && !(s.isHost && !s.guests.length)) {
+      try { rememberTable(lobby); s.remembered = true; } catch {}
+    }
+  };
+  if (s.lobby) syncSeats(s.isHost ? s.publicLobby() : s.lobby);
+  s.on('replace', next => {
+    if (app.session !== s) return;
+    app.session = null; // the room now belongs to the replacement
+    closeAllModals();
+    attachSession(next);
+  });
+  s.on('reconnecting', code => {
+    if (app.session !== s) return;
+    openModal(`<h2>Reconnecting…</h2><p>Looking for the host of ${esc(code)}. Your seat is reserved for five minutes.</p>
+      <div class="actions"><button class="btn secondary" data-exit>Return to menu</button></div>`, {
+      key: 'reconnecting', dismissable: false,
+      onMount(m) { m.querySelector('[data-exit]').onclick = () => leaveSession(false); },
+    });
+  });
+  s.on('reconnected', message => {
+    if (app.session !== s) return;
+    closeKeyedModal('reconnecting');
+    renderChatMessages(ui.querySelector('[data-msgs]'));
+    toast(esc(message), { big: true, life: 5 });
+  });
   s.on('lobby', (lobby) => {
     if (app.session !== s) return;
-    if (!lobby.started) {
+    syncSeats(lobby);
+    if (!lobby.started || lobby.resuming) {
+      if (!lobby.started) s.remembered = false;
       if (app.screen === 'game') {
         // rematch: back to lobby
         app.view = null;
@@ -694,31 +802,44 @@ function attachSession(s) {
     audio.play('error');
     toast(esc(msg), { err: true });
   });
-  s.on('closed', (reason) => {
+  s.on('closed', (reason, saved) => {
     if (app.session !== s) return;
     app.session = null;
-    closeAllModals();
-    openModal(`<h2>Disconnected</h2><p>${esc(reason)}</p><div class="actions"><button class="btn" data-close>OK</button></div>`);
-    showOnline();
+    app.view = null;
+    showTitle();
+    openModal(`<h2>${saved ? 'Game saved' : 'Disconnected'}</h2><p>${esc(reason)}</p><div class="actions"><button class="btn" data-close>OK</button></div>`);
   });
-  if (s.lobby && !s.lobby.started) showLobby();
+  if (s.lobby && (!s.lobby.started || s.lobby.resuming)) showLobby();
   // On reconnect the host can send the current view alongside the welcome.
   else if (s.view) onState(s.view);
 }
 
-async function leaveSession(ask = true) {
+async function leaveSession(ask = true, save = false) {
   const s = app.session;
   if (!s) return showTitle();
   const inGame = app.view && app.view.phase !== 'ended';
+  const lastHost = () => s.isHost && s.online && !s.guests.length && (inGame || s.lobby.resuming);
+  if (lastHost()) save = true;
   if (ask && inGame) {
-    const ok = await confirmModal('Leave game?', s.isHost && s.online ? 'You are the host. Leaving ends the game for everyone.' : 'Are you sure you want to leave this game?', 'Leave', true);
-    if (!ok) return;
+    const message = save ? (s.online
+      ? `Pause the game for everyone? Reopen ${esc(s.lobby.id)} from Continue game when you’re ready to play.`
+      : 'Pick up where you left off from Continue game on this device.')
+      : s.online ? `${s.isHost ? 'Hosting passes to ' + esc(s.guests[0].profile.name) + '. ' : ''}Rejoin ${esc(s.lobby.id)} within five minutes or a level 3 bot takes your seat.`
+      : 'Any progress since your last save will be lost.';
+    const ok = await confirmModal(save ? 'Save &amp; exit?' : 'Leave game?', message, save ? 'Save &amp; exit' : 'Leave', !save);
+    if (!ok || app.session !== s || app.view?.phase === 'ended') return;
   }
-  s.leave();
+  if (lastHost()) save = true;
+  if (save) {
+    try { saveGame(s); }
+    catch { return toast('Couldn’t save the game. Check your local storage and try again.', { err: true, life: 5 }); }
+  }
+  s.leave({ saved: save });
   app.session = null;
   app.view = null;
-  if (s.online === false || s.view?.phase === 'ended') showTitle();
-  else showOnline();
+  if (s.online === false || s.lobby?.started) showTitle();
+  else { closeAllModals(); showOnline(); }
+  if (save) toast('Game saved on this device.');
 }
 
 // --------------------------------------------------------------------------
@@ -779,20 +900,22 @@ function renderLobby() {
       ${avatarHTML(seat.profile.avatar, seat.profile.color, 52)}
       <div style="flex:1;min-width:0">
         <div class="nm">${esc(seat.profile.name)} ${i === s.mySeat ? '<span class="muted">(you)</span>' : ''}</div>
-        <div class="sub">${seat.host ? '👑 Host · ' : ''}${seat.kind === 'bot' ? '🤖 Bot · ' : ''}${esc(AVATARS[seat.profile.avatar].name)}</div>
-        ${botDifficultyControl(seat, i, s.isHost)}
+        <div class="sub">${seat.host ? icon('crown') + ' Host · ' : ''}${seat.kind === 'bot' ? icon('knight') + ' Bot · ' : ''}${esc(AVATARS[seat.profile.avatar].name)}</div>
+        ${L.resuming && !seat.connected ? '<div class="waiting-seat">Waiting to rejoin</div>' : ''}
+        ${botDifficultyControl(seat, i, s.isHost && !L.resuming)}
       </div>
-      ${i === s.mySeat ? '<button class="btn secondary small" data-edit>Edit</button>' : muteButton(i)}
-      ${s.isHost && i > 0 ? `<button class="btn danger small" data-kick="${i}" title="Remove">✕</button>` : ''}
+      ${i === s.mySeat && !L.resuming ? '<button class="btn secondary small" data-edit>Edit</button>' : muteButton(i)}
+      ${s.isHost && i !== s.mySeat && !L.resuming ? `<button class="btn danger small" data-kick="${i}" title="Remove">✕</button>` : ''}
     </div>`).join('');
-  const empty = Math.max(0, L.max - L.seats.length);
+  const empty = L.resuming ? 0 : Math.max(0, L.max - L.seats.length);
   const timer = L.turnTimer ? `${hourglass} ${L.turnTimer}s per turn` : 'No turn timer';
   seatsEl.innerHTML = `
     <div class="row"><h2 style="font-size:24px">${esc(L.name)}</h2></div>
     <div class="lobby-details muted">
-      <span>${L.locked ? '🔒 Password protected' : '🔓 Open lobby'} · ${L.winPoints} points to win</span>
+      <span>${L.locked ? icon('lock') + ' Password protected' : icon('online') + ' Open lobby'} · ${L.winPoints} points to win</span>
       ${s.online !== false ? `<span class="lobby-clock">${timer}</span>` : ''}
     </div>
+    ${L.resuming ? '<p class="resume-note">Game paused. Once play resumes, the countdown starts for any missing players.</p>' : ''}
     ${seatsHTML}
     ${Array.from({ length: empty }).map(() => `<div class="seat emptyseat">${s.isHost ? '<button class="btn secondary small" data-addbot>＋ Add bot</button>' : 'Waiting for player…'}</div>`).join('')}`;
   seatsEl.querySelector('[data-edit]')?.addEventListener('click', () => {
@@ -816,12 +939,12 @@ function renderLobby() {
   bar.innerHTML = `
     ${s.online !== false ? `<div class="col" style="gap:2px;align-items:center"><span class="muted" style="font-size:12px">LOBBY CODE</span><span class="code-box">${esc(L.id)}</span></div>` : ''}
     <button class="btn secondary" data-leave>Leave</button>
-    ${s.isHost ? `<button class="btn secondary" data-reroll>${icon('roll')} New map</button>` : ''}
-    ${s.isHost ? `<button class="btn big" data-start ${L.seats.length < 2 ? 'disabled' : ''}>Start game</button>` : '<span class="muted">Waiting for the host to start…</span>'}`;
+    ${s.isHost && !L.resuming ? `<button class="btn secondary" data-reroll>${icon('roll')} New map</button>` : ''}
+    ${s.isHost ? `<button class="btn big" data-start ${L.seats.length < 2 ? 'disabled' : ''}>${L.resuming ? 'Continue game' : 'Start game'}</button>` : '<span class="muted">Waiting for the host to start…</span>'}`;
   bar.querySelector('[data-leave]').onclick = () => leaveSession(false);
   bar.querySelector('[data-reroll]')?.addEventListener('click', () => s.rerollMap());
   bar.querySelector('[data-start]')?.addEventListener('click', () => {
-    try { s.start(); } catch (e) { toast(esc(e.message), { err: true }); }
+    try { L.resuming ? s.resume() : s.start(); } catch (e) { toast(esc(e.message), { err: true }); }
   });
 }
 
@@ -866,6 +989,7 @@ function chatLine(m) {
 
 function onChat(msg) {
   if (app.session.isMuted(msg)) return;
+  if (msg.notice) toast(esc(msg.text), { big: msg.notice === 'host', err: msg.notice === 'disconnect', life: 5 });
   const el = ui.querySelector('[data-msgs]');
   if (el) {
     el.insertAdjacentHTML('beforeend', chatLine(msg));
@@ -1048,22 +1172,27 @@ function showGame() {
 }
 
 function showGameMenu() {
-  const guided = app.session.tutorial;
+  const s = app.session;
+  const guided = s.tutorial;
+  const canSave = s.isHost && !guided && app.view.phase !== 'ended';
   openModal(`
     <div class="seal">${crest}</div>
     <h2>${guided ? 'Tutorial' : 'Game menu'}</h2>
-    <p class="muted">${guided ? 'Guided game' : app.session.online === false ? 'Practice' : 'Online match'} · ${app.view.winPoints} VP to win</p>
+    <p class="muted">${guided ? 'Guided game' : s.online ? `Online · ${esc(s.lobby.id)}` : 'Vs Bots'} · ${app.view.winPoints} VP to win</p>
     <div class="col">
       <button class="btn" data-close>Resume game</button>
+      ${canSave ? `<button class="btn secondary" data-save-game>${icon('save')} Save &amp; exit</button>` : ''}
       <button class="btn secondary" data-settings>${icon('settings')} Settings</button>
       <button class="btn secondary" data-help>${icon('rules')} How to play</button>
       <button class="btn secondary" data-leave>${icon('quit')} ${guided ? 'Exit tutorial' : 'Leave game'}</button>
     </div>
-    <p class="muted">${guided ? 'Tutorials don’t count towards your stats.' : 'Play continues while this menu is open.'}</p>`, {
+    <p class="muted">${guided ? 'Tutorials don’t count towards your stats.' : 'Play continues while this menu is open.'}
+      ${s.online && !s.isHost ? '<br>Only the host can save and pause the table.' : ''}</p>`, {
     key: 'game-menu',
     onMount(m, close) {
       m.querySelector('[data-settings]').onclick = showSettings;
       m.querySelector('[data-help]').onclick = showRules;
+      m.querySelector('[data-save-game]')?.addEventListener('click', () => { close(); leaveSession(true, true); });
       m.querySelector('[data-leave]').onclick = () => { close(); leaveSession(!guided); };
     },
   });
@@ -1183,6 +1312,7 @@ function showCosts() {
 // ----- state handling -------------------------------------------------------
 function onState(view) {
   if (view.phase === 'ended' && !app.session.tutorial) {
+    try { forgetGame(app.session.lobby); } catch {}
     try { saveResult(app.session, view); }
     catch { toast('Couldn’t save this match. Check your local storage.', { err: true, life: 5 }); }
   }
@@ -1357,6 +1487,11 @@ function updatePlayers() {
   el.innerHTML = v.players.map((p, i) => {
     const active = v.phase !== 'ended' && v.current === i;
     const offline = seats[i] && seats[i].kind === 'human' && !seats[i].connected;
+    const host = app.session.online && seats[i]?.host;
+    const reserved = offline && v.phase !== 'ended' && app.rejoinEnds?.[i] != null;
+    const tag = offline ? (reserved ? `<small class="rejoin" title="Level 3 bot takes over when this timer ends">Offline <b role="timer" data-rejoin="${i}"></b></small>` : '<small>Offline</small>')
+      : p.isBot ? `<small title="${botLevel(p.difficulty).name}">Bot ${botLevel(p.difficulty).level}</small>`
+      : i === me() ? '<small class="self">You</small>' : '';
     const vp = publicVP(v, i);
     const hidden = i === me() ? totalVP(v, i) - vp : 0;
     return `
@@ -1364,7 +1499,7 @@ function updatePlayers() {
         ${active ? '<div class="turn-arrow"></div>' : ''}
         ${avatarHTML(p.avatar, p.color, 44)}
         <div class="info">
-          <div class="nm"><span title="${esc(p.name)}">${esc(p.name)}</span>${offline ? '<small>Offline</small>' : p.isBot ? `<small title="${botLevel(p.difficulty).name}">Bot ${botLevel(p.difficulty).level}</small>` : i === me() ? '<small class="self">You</small>' : ''}${muteButton(i)}</div>
+          <div class="nm">${host ? `<small class="host-mark" title="Host" aria-label="Host">${icon('crown')}</small>` : ''}<span title="${esc(p.name)}">${esc(p.name)}</span>${tag}${muteButton(i)}</div>
           <div class="stats">
             <span title="Resource cards">${icon('cards')} ${p.handCount}</span>
             <span title="Development cards">${icon('dev')} ${p.devCount}</span>
@@ -1378,6 +1513,7 @@ function updatePlayers() {
       </div>`;
   }).join('');
   // keep running emote bubbles
+  tickClock();
   for (const [seat, b] of Object.entries(prevBubbles)) {
     const card = el.querySelector(`.pcard[data-seat="${seat}"]`);
     if (card) card.appendChild(b);
@@ -1397,6 +1533,9 @@ function updateStatus() {
     const need = v.discards[me()];
     main = need ? `Discard ${need} cards` : 'Waiting for players to discard…';
     sub = Object.keys(v.discards).map((p) => playerName(v, Number(p))).join(', ');
+  } else if (app.rejoinEnds?.[v.current] != null) {
+    main = 'Waiting for reconnection';
+    sub = playerName(v, v.current);
   } else if (mine) {
     main = { setupSettlement: 'Place your settlement', setupRoad: 'Place a road beside it', roll: 'Roll the dice', main: 'Trade and build', moveRaider: 'Move the Robber', steal: 'Choose who to rob', roadBuilding: `Place ${v.freeRoads} free road${v.freeRoads === 1 ? '' : 's'}` }[v.sub] || describeSub(v);
     sub = v.phase === 'setup' ? `Your setup · round ${v.setupIndex < v.players.length ? 1 : 2}` : `Your turn · ${v.turnNumber}`;
@@ -1424,6 +1563,13 @@ function renderClock() {
 }
 
 function tickClock() {
+  if (app.view && app.rejoinEnds?.some(t => t != null)) {
+    for (const el of ui.querySelectorAll('[data-rejoin]')) {
+      const left = Math.max(0, Math.ceil((app.rejoinEnds[el.dataset.rejoin] - Date.now()) / 1000));
+      const text = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      if (el.textContent !== text) el.textContent = text;
+    }
+  }
   if (!app.view?.timer || app.timerEnd == null) return;
   const remaining = Math.max(0, app.timerEnd - Date.now());
   const fraction = Math.min(1, remaining / app.view.timer.total);
@@ -2117,7 +2263,7 @@ function showWinner(view) {
         <p>In a standard game, aim for 10 VP on your turn. Try playing three Knights for Mightiest Guard, worth 2 VP. Beat the current holder’s count to take either award.</p>
         <p class="muted">This lesson stays out of your stats and match history.</p>
         <div class="actions"><button class="btn secondary" data-menu>Main menu</button>
-          <button class="btn" data-practice>Practice vs bots ${icon('arrow')}</button></div>
+          <button class="btn" data-practice>Play vs bots ${icon('arrow')}</button></div>
       </div>`, {
       key: 'tutorial-win', dismissable: false,
       onMount(m) {
@@ -2155,12 +2301,12 @@ function showWinner(view) {
 function rematch() {
   const s = app.session;
   if (!s?.isHost) return;
-  clearTimeout(s.botTimer);
-  s.botTimer = null;
+  s.stopTimers();
   s.state = null;
   s.view = null;
   s.lobby.started = false;
   s.lobby.seats = s.lobby.seats.filter((seat) => seat.kind === 'bot' || seat.connected);
+  s.mySeat = s.lobby.seats.findIndex(seat => seat.host);
   s.rerollMap();
   if (s.online === false) {
     app.view = null;
@@ -2226,8 +2372,11 @@ new MutationObserver(() => {
 }).observe(modalRoot, { childList: true });
 
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.querySelector('select:open')) return;
   if (e.key === 'Escape' && modalRoot.lastElementChild) {
-    modalRoot.lastElementChild.dismiss?.();
+    const top = modalRoot.lastElementChild;
+    if (!e.repeat && !app.session?.tutorial && top.matches('[data-key^="discard-"], [data-key="steal"]')) showGameMenu();
+    else top.dismiss?.();
     return;
   }
   if (e.key === 'F11') { e.preventDefault(); if (!e.repeat) toggleFullscreen(); return; }
@@ -2272,6 +2421,10 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('beforeunload', () => {
+  const s = app.session;
+  try {
+    if (s?.isHost && s.state && s.state.phase !== 'ended' && !s.guests.length) saveGame(s);
+  } catch {}
   try { app.session?.leave(); } catch {}
   try { app.directory?.stop(); } catch {}
 });
