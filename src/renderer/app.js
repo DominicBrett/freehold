@@ -1,6 +1,8 @@
 // FREEHOLD — application controller (menus, lobby, in-game HUD).
-import { BoardView, coastRadius } from '../render/scene.js';
+import { BoardView, coastRadius, colorHex } from '../render/scene.js';
 import { avatarHTML, esc, resIcon, teamAttrs } from './markup.js';
+import { displayName, offensive, safeName, chatText } from '../game/moderation.js';
+import { credits } from './credits.js';
 import { saveResult } from './history.js';
 import { saveGame, rememberTable, forgetGame, savedGames } from './saves.js';
 import { showRecords } from './records.js';
@@ -21,7 +23,7 @@ import { portrait, AVATARS, AVATAR_COUNT } from '../ui/avatars.js';
 import { audio } from '../audio/audio.js';
 import { devCardHTML } from '../ui/cards.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const REJOIN_TIMEOUT_MS = 12000;
 const $ = (sel, root = document) => root.querySelector(sel);
 const ui = $('#ui');
@@ -37,7 +39,7 @@ const turnClock = `<div class="turn-clock" data-clock role="timer" hidden>
 function loadProfile() {
   try {
     const p = JSON.parse(localStorage.getItem('freehold.profile') || 'null');
-    if (p && p.name) return p;
+    if (p?.name) return { ...p, name: safeName(p.name) };
   } catch {}
   const names = ['Wanderer', 'Pioneer', 'Settler', 'Voyager', 'Drifter', 'Homesteader'];
   const profile = {
@@ -135,7 +137,7 @@ window.__freehold = app; // for debugging
 
 const canvas = $('#board');
 const board = new BoardView(canvas);
-try { board.traders.citiesOnly = localStorage.getItem('freehold.traffic') === 'cities'; } catch {}
+try { app.chatDisabled = localStorage.getItem('freehold.chatDisabled') === 'true'; } catch { app.chatDisabled = false; }
 board.setAutoRotate(true);
 app.board = board;
 app.audio = audio;
@@ -198,7 +200,7 @@ function showTitle() {
       <nav class="menu">
         ${saves.length ? `<button class="nav-item" data-act="continue">${icon('continue')}Continue game${icon('arrow')}</button>` : ''}
         ${[['online','Play online'],['practice','Play vs bots'],['tutorial','Tutorial'],['rules','How to play'],
-          ['stats','Stats'],['history','Match history'],['settings','Settings'],['quit','Quit game']].map(([id,label]) =>
+          ['stats','Stats'],['history','Match history'],['settings','Settings'],['credits','Credits'],['quit','Quit game']].map(([id,label]) =>
           `<button class="nav-item" data-act="${id}">${icon(id)}${label}${icon('arrow')}</button>`).join('')}
       </nav>
       <button class="profile-chip panel" data-act="profile" title="Edit profile">
@@ -219,6 +221,7 @@ function showTitle() {
     };
   }
   ui.querySelector('[data-act="settings"]').onclick = showSettings;
+  ui.querySelector('[data-act="credits"]').onclick = () => openModal(credits(), { key: 'credits', wide: true });
   ui.querySelector('[data-act="quit"]').onclick = () => window.close();
   ui.querySelector('[data-act="profile"]').onclick = () => showProfileEditor();
 }
@@ -309,7 +312,8 @@ function showProfileEditor({ takenAvatars = [], takenColors = [], onSave } = {})
       };
       draw();
       m.querySelector('[data-save]').onclick = () => {
-        const name = m.querySelector('[data-name]').value.trim().slice(0, 18);
+        const name = displayName(m.querySelector('[data-name]').value);
+        if (offensive(name)) return toast('Please choose a name without offensive language.', { err: true });
         if (!name) return toast('Please enter a name', { err: true });
         p.name = name;
         app.profile = p;
@@ -340,6 +344,7 @@ function showSettings() {
   openModal(`
     <h2>Settings</h2>
     <h3>Audio</h3>
+    <button class="display-row" data-tog="muted" aria-pressed="${!!s.muted}">${icon('mute')} Mute all sound<span class="toggle ${s.muted ? 'on' : ''}"></span></button>
     ${['master', 'music', 'sfx'].map((k) => `
       <div class="slider-row">
         <div>${{ master: 'Master volume', music: 'Music', sfx: 'Sound effects' }[k]}</div>
@@ -359,12 +364,11 @@ function showSettings() {
       <label><input type="radio" name="q" value="high" ${quality === 'high' ? 'checked' : ''}><span>High<small>Cinematic lighting</small></span></label>
       <label><input type="radio" name="q" value="low" ${quality === 'low' ? 'checked' : ''}><span>Performance<small>Shadows off</small></span></label>
     </div>
-    <h3 id="road-traffic">Road traffic</h3>
-    <div class="quality-options" role="radiogroup" aria-labelledby="road-traffic">
-      <label><input type="radio" name="traffic" value="towns" ${board.traders.citiesOnly ? '' : 'checked'}> Settlements and cities</label>
-      <label><input type="radio" name="traffic" value="cities" ${board.traders.citiesOnly ? 'checked' : ''}> Upgraded cities only</label>
-    </div>
-    <p class="muted" style="margin-top:6px">Wagons and herders need an unbroken road between towns.</p>
+    <h3>Chat</h3>
+    <button class="display-row" data-disable-chat aria-pressed="${app.chatDisabled}">
+      ${icon('chatOff')} Disable chat and emotes<span class="toggle ${app.chatDisabled ? 'on' : ''}"></span>
+    </button>
+    <div class="muted">Applies to lobbies and games on this device. Trades and game notices stay visible.</div>
     <div class="actions"><button class="btn" data-close>Done</button></div>`, {
     key: 'settings',
     onMount: (m) => {
@@ -384,21 +388,28 @@ function showSettings() {
         b.onclick = () => {
           const k = b.dataset.tog;
           audio.set(k, !audio.settings[k]);
-          b.classList.toggle('on', audio.settings[k]);
+          (b.querySelector('.toggle') || b).classList.toggle('on', audio.settings[k]);
           b.setAttribute('aria-pressed', String(audio.settings[k]));
-          const mute = ui.querySelector('[data-mute]');
-          if (mute) mute.innerHTML = icon(audio.settings.musicOn || audio.settings.sfxOn ? 'sound' : 'mute');
+          refreshMute();
         };
       });
       m.querySelectorAll('input[name=q]').forEach((r) => (r.onchange = () => {
         localStorage.setItem('freehold.quality', r.value);
         applyQuality();
       }));
-      m.querySelectorAll('input[name=traffic]').forEach((r) => (r.onchange = () => {
-        board.traders.citiesOnly = r.value === 'cities';
-        if (app.screen === 'game' && app.view) board.traders.sync(app.view);
-        try { localStorage.setItem('freehold.traffic', r.value); } catch {}
-      }));
+      m.querySelector('[data-disable-chat]').onclick = ({ currentTarget: button }) => {
+        app.chatDisabled = !app.chatDisabled;
+        try { localStorage.setItem('freehold.chatDisabled', String(app.chatDisabled)); } catch {}
+        button.setAttribute('aria-pressed', String(app.chatDisabled));
+        button.querySelector('.toggle').classList.toggle('on', app.chatDisabled);
+        if (!app.session) return;
+        app.session.chatDisabled = app.chatDisabled;
+        if (app.screen === 'game') {
+          updatePlayers();
+          showJournal('log', ui.querySelector('.sidepanel').classList.contains('folded'));
+        }
+        refreshChat();
+      };
       m.querySelector('[data-fs]').onclick = toggleFullscreen;
       refreshFullscreen();
     },
@@ -501,6 +512,7 @@ function showRules() {
         <h3>Chat and emotes</h3>
         ${row(emoteArt(0), 'Say hello', `Press <kbd>Enter</kbd> for chat or choose ${icon('emote')} in the upper right to send an emote.`)}
         ${row(icon('mute'), 'Mute a player', 'Click the speaker beside their name in the lobby or standings. This hides their chat and emotes for you until you unmute them or leave. You still see trades and game events.')}
+        ${row(icon('chatOff'), 'Mute the table', 'Use the chat bubble beside the Chat tab to mute incoming messages and emotes. To turn them off completely on this device, open Settings and choose Disable chat and emotes.')}
         <h3>Explore the island</h3>
         <p>Left-drag to rotate, right-drag to pan and scroll to zoom. Move with <kbd>W A S D</kbd> or the arrow keys. Press <kbd>Home</kbd> to reset the camera.</p>
         <p><kbd>H</kbd> hides or restores the interface. <kbd>F11</kbd> switches between fullscreen and a window.</p>
@@ -726,7 +738,8 @@ function showHostDialog() {
       group('[data-vp]', (v) => (vp = v));
       group('[data-timer]', (v) => (turnTimer = v));
       m.querySelector('[data-go]').onclick = async () => {
-        const name = m.querySelector('[data-name]').value.trim() || `${app.profile.name}'s island`;
+        const name = displayName(m.querySelector('[data-name]').value, 40) || `${app.profile.name}'s island`;
+        if (offensive(name)) return toast('Please choose a different lobby name.', { err: true });
         const pw = m.querySelector('[data-pw]').value;
         close();
         const s = new HostSession({ profile: app.profile, name, password: pw, maxPlayers: max, winPoints: vp, turnTimer, online: true, directory: ensureDirectory() });
@@ -743,6 +756,7 @@ function showHostDialog() {
 function attachSession(s) {
   if (app.session && app.session !== s) app.session.leave();
   app.session = s;
+  s.chatDisabled = app.chatDisabled;
   app.view = null;
   app.lastSeq = -1;
 
@@ -863,19 +877,12 @@ function showLobby() {
         <div class="panel lobby-bar" data-bar></div>
       </div>
       <div class="chat panel" style="height:min(560px,80vh);align-self:start">
-        <h3 style="margin-bottom:8px">Chat</h3>
+        <div class="chat-header"><h3>Chat</h3><button class="player-mute" data-mute-chat></button></div>
         <div class="msgs" data-msgs></div>
         <form data-chat><input class="input" style="background:rgba(0,0,0,.3);color:#fff;border-color:rgba(255,255,255,.15)" maxlength="200" placeholder="Say something…"><button class="btn small">Send</button></form>
       </div>
     </div>`;
-  const form = ui.querySelector('[data-chat]');
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    const inp = form.querySelector('input');
-    s.sendChat(inp.value);
-    inp.value = '';
-  };
-  renderChatMessages(ui.querySelector('[data-msgs]'));
+  bindChat();
   renderLobby();
 }
 
@@ -948,10 +955,59 @@ function renderLobby() {
   });
 }
 
+function refreshMute() {
+  const button = ui.querySelector('[data-mute]');
+  if (!button) return;
+  const muted = !!audio.settings.muted;
+  button.innerHTML = icon(muted ? 'mute' : 'sound');
+  button.title = muted ? 'Unmute sound' : 'Mute sound';
+  button.setAttribute('aria-pressed', String(muted));
+}
+
+function bindChat() {
+  const form = ui.querySelector('[data-chat]');
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (app.chatDisabled) return;
+    const input = form.querySelector('input');
+    if (!input.value.trim()) return;
+    const text = chatText(input.value);
+    if (!text) return toast('Message not sent. Please rephrase it without offensive language.', { err: true });
+    app.session.sendChat(text);
+    input.value = '';
+  };
+  ui.querySelector('[data-mute-chat]').onclick = () => {
+    app.session.chatMuted = !app.session.chatMuted;
+    refreshChat();
+  };
+  refreshChat();
+}
+
+function refreshChat() {
+  const muted = app.session.chatMuted;
+  const disabled = app.chatDisabled;
+  const button = ui.querySelector('[data-mute-chat]');
+  if (!button) return;
+  button.title = muted ? 'Unmute chat and emotes' : 'Mute chat and emotes';
+  button.setAttribute('aria-label', button.title);
+  button.setAttribute('aria-pressed', String(muted));
+  button.innerHTML = icon(muted ? 'chatOff' : 'chat');
+  for (const el of ui.querySelectorAll('.lobby-room .chat, [data-emotebtn], [data-mute-chat]'))
+    el.classList.toggle('hidden', disabled);
+  for (const el of ui.querySelectorAll('[data-chat] input, [data-chat] button')) el.disabled = disabled;
+  if (muted || disabled) {
+    app.unread.clear();
+    ui.querySelectorAll('.bubble').forEach(el => el.remove());
+  }
+  if (disabled && ui.querySelector('[data-emotes]')) toggleEmotes(false);
+  renderChatMessages(ui.querySelector('[data-msgs]'));
+  renderTabs();
+}
+
 function muteButton(i) {
   const s = app.session;
   const seat = s.lobby.seats[i];
-  if (i === s.mySeat || seat?.kind !== 'human') return '';
+  if (app.chatDisabled || s.tutorial || i === s.mySeat || !seat) return '';
   const muted = s.muted.has(s.playerId(i));
   const label = `${muted ? 'Unmute' : 'Mute'} chat and emotes from ${esc(seat.profile.name)}`;
   return `<button class="player-mute" data-mute-player="${i}" aria-pressed="${muted}" title="${label}" aria-label="${label}">${icon(muted ? 'mute' : 'sound')}</button>`;
@@ -976,7 +1032,7 @@ ui.addEventListener('click', (event) => {
 
 function renderChatMessages(el) {
   if (!el || !app.session) return;
-  el.innerHTML = app.session.chat.filter((m) => !app.session.isMuted(m)).map(chatLine).join('');
+  el.innerHTML = app.chatDisabled ? '' : app.session.chat.filter((m) => !app.session.isMuted(m)).map(chatLine).join('');
   el.scrollTop = el.scrollHeight;
 }
 
@@ -990,6 +1046,7 @@ function chatLine(m) {
 function onChat(msg) {
   if (app.session.isMuted(msg)) return;
   if (msg.notice) toast(esc(msg.text), { big: msg.notice === 'host', err: msg.notice === 'disconnect', life: 5 });
+  if (app.chatDisabled) return;
   const el = ui.querySelector('[data-msgs]');
   if (el) {
     el.insertAdjacentHTML('beforeend', chatLine(msg));
@@ -1052,6 +1109,7 @@ window.addEventListener('resize', positionTutorialTarget);
 
 function showGame() {
   app.screen = 'game';
+  document.querySelectorAll('.confetti').forEach(el => el.remove());
   board.running = true;
   closeAllModals();
   app.sideTab = 'log';
@@ -1087,7 +1145,7 @@ function showGame() {
       <div class="topright">
         <div class="bank panel" data-bank title="Bank"></div>
         <div class="tools panel">
-          <button data-mute title="Mute or unmute sound">${icon(audio.settings.musicOn || audio.settings.sfxOn ? 'sound' : 'mute')}</button>
+          <button data-mute></button>
           <button data-emotebtn title="Emotes" aria-expanded="false" aria-controls="emotes">${icon('emote')}</button>
           <button data-costs title="Building costs">${icon('costs')}</button>
           <button data-settings title="Settings">${icon('settings')}</button>
@@ -1096,6 +1154,7 @@ function showGame() {
       </div>
       <div class="sidepanel panel">
         <div class="journal-head"><div class="tabs" data-tabs></div>
+          <button class="player-mute" data-mute-chat></button>
           <button data-fold aria-label="Collapse activity and chat" title="Collapse" aria-expanded="true">${icon('down')}</button>
         </div>
         <div class="log" data-log></div>
@@ -1119,13 +1178,6 @@ function showGame() {
     target.onpointermove = e => inspectSite(e, board.mode?.ids[0]);
     target.onpointerleave = () => ui.querySelector('[data-inspect]')?.classList.add('hidden');
   }
-  const form = ui.querySelector('[data-chat]');
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    const inp = form.querySelector('input');
-    app.session.sendChat(inp.value);
-    inp.value = '';
-  };
   ui.querySelector('[data-settings]').onclick = showSettings;
   ui.querySelector('[data-focus]').onclick = () => board.focusOverview();
   ui.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => board.zoom(Number(b.dataset.zoom)));
@@ -1137,11 +1189,10 @@ function showGame() {
     if (scenic) scenicHint = toast('Press H to return to the game');
     else updateHand();
   };
-  ui.querySelector('[data-mute]').onclick = (e) => {
-    const on = audio.settings.musicOn || audio.settings.sfxOn;
-    audio.set('musicOn', !on);
-    audio.set('sfxOn', !on);
-    e.currentTarget.innerHTML = icon(on ? 'mute' : 'sound');
+  refreshMute();
+  ui.querySelector('[data-mute]').onclick = () => {
+    audio.set('muted', !audio.settings.muted);
+    refreshMute();
   };
   ui.querySelector('[data-trade-open]').onclick = () => {
     app.session.act({ type: 'setTradeOpen', open: !app.view.players[me()].openToTrades });
@@ -1163,7 +1214,7 @@ function showGame() {
     app.session.sendEmote(b.dataset.e);
     toggleEmotes(false);
   }));
-  renderChatMessages(ui.querySelector('[data-msgs]'));
+  bindChat();
   ui.querySelector('[data-fold]').onclick = () => {
     const folded = ui.querySelector('.sidepanel').classList.contains('folded');
     showJournal(app.sideTab, !folded);
@@ -1225,8 +1276,8 @@ canvas.addEventListener('pointerleave',()=>ui.querySelector('[data-inspect]')?.c
 // Keep the original wire values so earlier clients can still display reactions.
 const EMOTES = [
   ['👋', 'Ahoy!'], ['😄', 'Woolly good!'], ['😂', 'Baa-ha-ha!'], ['😮', 'Holy sheep!'],
-  ['😢', 'My last grain!'], ['😡', 'Baa humbug!'], ['👍', 'Timber approved'], ['👏', 'Well played!'],
-  ['🤝', 'Deal!'], ['🤔', 'Seems sheepish…'], ['😈', 'Yoink!'], ['🙏', 'Spare a brick?'],
+  ['😢', 'My last grain!'], ['😡', 'Baa humbug!'], ['👍', 'Hooves up!'], ['👏', 'Wool played!'],
+  ['🤝', 'Deal!'], ['🤔', 'Seems sheepish…'], ['😈', 'Fleeced!'], ['🙏', 'Spare a brick?'],
   ['GG', 'Good game!'], ['Nice!', 'What a roll!'], ['Oops', 'Oops…'], ['Hurry!', 'Time is grain!'],
 ];
 
@@ -1235,6 +1286,7 @@ function emoteArt(index) {
 }
 
 function toggleEmotes(open) {
+  if (open && app.chatDisabled) return;
   ui.querySelector('[data-emotes]').classList.toggle('hidden', !open);
   ui.querySelector('[data-emotebtn]').setAttribute('aria-expanded', String(open));
 }
@@ -1274,7 +1326,7 @@ function showJournal(tab, folded = false) {
   const fold = ui.querySelector('[data-fold]');
   fold.title = folded ? 'Expand' : 'Collapse';
   fold.setAttribute('aria-expanded', String(!folded));
-  fold.setAttribute('aria-label', fold.title + ' activity and chat');
+  fold.setAttribute('aria-label', fold.title + (app.chatDisabled ? ' activity' : ' activity and chat'));
   ui.querySelector('.sidepanel').classList.toggle('folded', folded);
   ui.querySelector('[data-log]').classList.toggle('hidden', tab !== 'log');
   ui.querySelector('[data-chatwrap]').classList.toggle('hidden', tab !== 'chat');
@@ -1293,7 +1345,8 @@ function showJournal(tab, folded = false) {
 function renderTabs() {
   const el = ui.querySelector('[data-tabs]');
   if (!el) return;
-  el.innerHTML = `<button class="tab ${app.sideTab === 'log' ? 'on' : ''}" data-t="log">${icon('log')} Activity</button><button class="tab ${app.sideTab === 'chat' ? 'on' : ''}" data-t="chat">${icon('chat')} Chat${app.unread.size ? '<span class="dot"></span>' : ''}</button>`;
+  el.innerHTML = `<button class="tab ${app.sideTab === 'log' ? 'on' : ''}" data-t="log">${icon('log')} Activity</button>`;
+  if (!app.chatDisabled) el.insertAdjacentHTML('beforeend', `<button class="tab ${app.sideTab === 'chat' ? 'on' : ''}" data-t="chat">${icon('chat')} Chat${app.unread.size ? '<span class="dot"></span>' : ''}</button>`);
   el.querySelectorAll('.tab').forEach((t) => (t.onclick = () => showJournal(t.dataset.t)));
 }
 
@@ -1335,7 +1388,7 @@ function onState(view) {
     ui.querySelector('[data-dice]').classList.toggle('hidden', !view.dice);
     if (view.dice) showDice(view.dice, false);
   }
-  if (first && view.phase === 'ended') showWinner(view);
+  if (view.phase === 'ended' && prev?.phase !== 'ended') celebrateWin(view);
   updateHUD();
   updateBoardMode();
   if (app.session.tutorial) updateCoach();
@@ -1437,11 +1490,6 @@ function processEvents(view, prev) {
           audio.play('turn');
           if (!session.tutorial) toast('Your turn!', { big: true, life: 1.6 });
         }
-        break;
-      case 'win':
-        setTimeout(() => {
-          if (app.session === session && app.view?.phase === 'ended' && app.view.match?.id === view.match?.id) showWinner(view);
-        }, 600);
         break;
     }
   }
@@ -1696,8 +1744,8 @@ function updateActions() {
     const locked = guided && app.session.lesson?.button !== key;
     if (locked) enabled = primary = false;
     const cost = COSTS[key];
-    const remaining = left[key];
-    const stock = remaining == null ? '' : `${remaining} of ${PIECE_LIMITS[key]} pieces left`;
+    const remaining = key === 'dev' ? v.devDeckCount ?? 0 : left[key];
+    const stock = key === 'dev' ? `${remaining} cards in the deck` : remaining == null ? '' : `${remaining} of ${PIECE_LIMITS[key]} pieces left`;
     const price = Object.entries(cost || {});
     const missing = price.filter(([r, n]) => (hand[r] || 0) < n);
     const details = price.map(([r, n]) => `${n} ${RESOURCE_INFO[r].name}`).join(' · ');
@@ -1705,19 +1753,18 @@ function updateActions() {
     let reason = '';
     if (!enabled) {
       if (locked) reason = 'Follow the current tutorial step';
-      else if (remaining === 0) reason = 'No pieces left';
-      else if (key === 'dev' && !v.devDeckCount) reason = 'The deck is empty';
+      else if (remaining === 0) reason = key === 'dev' ? 'The deck is empty' : 'No pieces left';
       else if (v.phase === 'setup') reason = 'Available after setup';
       else if (!myTurn) reason = 'Wait for your turn';
       else if (!mainPhase) reason = v.sub === 'roll' ? 'Roll the dice first' : 'Finish the current action first';
       else if (missing.length) reason = 'Need ' + missing.map(([r, n]) => `${n - (hand[r] || 0)} ${RESOURCE_INFO[r].name}`).join(', ');
       else reason = 'No available building site';
     }
-    const tip = [stock || (key === 'dev' ? `${v.devDeckCount} cards in the deck` : ''), details, reason].filter(Boolean);
+    const tip = [stock, details, reason].filter(Boolean);
     const selected = app.buildMode === key;
     return `<button class="abtn ${selected ? 'on' : ''} ${primary ? 'primary' : ''}" data-a="${key}" ${enabled ? '' : 'disabled'}
       aria-label="${name}" ${k ? `aria-keyshortcuts="${k}"` : ''} ${cost ? `aria-description="${tip.join('. ')}"` : ''}
-      ${remaining == null ? '' : `aria-pressed="${selected}"`}>
+      ${left[key] == null ? '' : `aria-pressed="${selected}"`}>
       ${k ? `<kbd>${k}</kbd>` : ''}
       ${stock ? `<span class="stock ${remaining === 0 ? 'empty-stock' : ''}" aria-hidden="true">${remaining}</span>` : ''}
       ${actionEmblem(key)}<span class="action-label">${label}</span>
@@ -2247,10 +2294,20 @@ function onEmote(msg) {
 }
 
 // ----- winner ----------------------------------------------------------------------
-function showWinner(view) {
+function celebrateWin(view) {
+  const session = app.session;
   audio.play(view.winner === me() ? 'win' : 'defeat');
-  confetti();
   closeKeyedModal('trade');
+  if (!session.tutorial) board.focusOverview();
+  // Give the first volley a clear view, even after a winning upgrade.
+  setTimeout(() => {
+    if (app.session === session && app.view?.phase === 'ended' && app.view.match?.id === view.match?.id)
+      showWinner(view);
+  }, session.tutorial ? 600 : 3900);
+}
+
+function showWinner(view) {
+  confetti(colorHex(view.players[view.winner].color));
   if (app.session.tutorial) {
     closeAllModals();
     return openModal(`
@@ -2314,8 +2371,8 @@ function rematch() {
   }
 }
 
-function confetti() {
-  const colors = ['#ffd978', '#d8433a', '#3a7bd8', '#2fae6b', '#8a55d6', '#f08c1e'];
+function confetti(team) {
+  const colors = [team, '#ffd978', team, '#fff5db'];
   for (let i = 0; i < 120; i++) {
     const c = document.createElement('div');
     c.className = 'confetti';
@@ -2413,7 +2470,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === '2') ui.querySelector('[data-a=settlement]')?.click();
   else if (k === '3') ui.querySelector('[data-a=city]')?.click();
   else if (k === '4') ui.querySelector('[data-a=dev]')?.click();
-  else if (k === 'enter' && !app.session.tutorial) {
+  else if (k === 'enter' && !app.session.tutorial && !app.chatDisabled) {
     if (e.target.closest('button')) return;
     showJournal('chat');
     e.preventDefault();

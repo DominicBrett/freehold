@@ -39,9 +39,6 @@ function figure(seated) {
     );
     if (seated)
       parts.push(
-        beam(shirt, [0, 0.045, 0.017 * k], [0.013, 0.022, 0.022 * k], 0.0075, 0.0058),
-        beam(skin, [0.013, 0.022, 0.022 * k], [grip[0], grip[1], grip[2] * k], 0.005, 0.004),
-        round(skin, grip[0], grip[1], grip[2] * k, 0.005, 0.005, 0.005),
         beam(trousers, [0, 0, 0.009 * k], [0.036, -0.005, 0.013 * k], 0.009, 0.007),
         beam(iron, [0.036, -0.005, 0.013 * k], [0.039, -0.041, 0.013 * k], 0.007, 0.005),
         round(iron, 0.045, -0.041, 0.013 * k, 0.011, 0.005, 0.006),
@@ -117,7 +114,7 @@ function drover(mat) {
   return {
     root,
     stride,
-    pose(step) {
+    pose(step, gait, graze, { cheer }) {
       const hip = 0.075 - 0.0024 * Math.cos(2 * step);
       legs.forEach(({ thigh, shin }, i) => {
         const phase = step / TAU + i * 0.5;
@@ -136,6 +133,14 @@ function drover(mat) {
       arm.rotation.z = -0.51 * swing;
       right.rotation.z = 0.21 * swing;
       staff.rotation.z = 0.035 - right.rotation.z + 0.29 * swing;
+      if (cheer != null) {
+        const beat = cheer * 6.8;
+        torso.rotation.set(0.14 * Math.sin(beat), 0.39 * Math.sin(beat / 2), 0.1);
+        arm.rotation.set(0.47, 0, 2.59 + 0.43 * Math.sin(beat));
+        right.rotation.z = 1.16 + 0.24 * Math.sin(beat);
+        staff.rotation.z = -right.rotation.z + 0.27 * Math.cos(beat);
+        torso.position.y += 0.012 * Math.max(0, Math.sin(beat));
+      } else arm.rotation.x = 0;
     },
   };
 }
@@ -196,6 +201,16 @@ function wagon(mat) {
   const bed = model(parts, mat),
     driver = model(figure(true), mat);
   driver.position.set(0.06, 0.09, 0);
+  const arms = [-1, 1].map(k => {
+    const arm = model([
+      beam('#355873', [0, 0, 0], [0.013, -0.023, 0.005 * k], 0.0075, 0.0058),
+      beam(skin, [0.013, -0.023, 0.005 * k], [grip[0], grip[1] - 0.045, 0], 0.005, 0.004),
+      round(skin, grip[0], grip[1] - 0.045, 0, 0.005, 0.005, 0.005),
+    ], mat);
+    arm.position.set(0, 0.045, 0.017 * k);
+    driver.add(arm);
+    return arm;
+  });
   bed.add(driver);
   root.add(bed);
   const axles = [-0.063, 0.064].map((x) => {
@@ -211,13 +226,19 @@ function wagon(mat) {
     root,
     bed,
     driver,
-    pose(distance, steering) {
+    pose(distance, steering, cheer) {
       for (const { wheels, radius } of axles) for (const w of wheels) w.rotation.z = -distance / radius;
       axles[1].axle.rotation.y = steering;
       bed.rotation.x = 0.014 * Math.sin(distance * 54);
       bed.position.y = 0.0013 * Math.sin(distance * 92);
       driver.rotation.z = -0.09 + 0.037 * Math.sin(distance * 34);
       driver.rotation.y = 0.57 * steering + 0.065 * Math.sin(distance * 8);
+      driver.rotation.x = arms[0].rotation.z = 0;
+      if (cheer != null) {
+        driver.rotation.x = 0.18 * Math.sin(cheer * 6);
+        driver.rotation.z = 0.16 + 0.11 * Math.cos(cheer * 6);
+        arms[0].rotation.z = 1.85 + 0.41 * Math.sin(cheer * 9);
+      }
     },
   };
 }
@@ -250,7 +271,7 @@ function reins(root, mat, horse, wagon) {
       front.visible = back.visible = pole.visible = horse.root.visible && wagon.root.visible;
       if (!front.visible) continue;
       hand
-        .set(grip[0], grip[1], side * grip[2])
+        .set(grip[0], grip[1], (wagon.driver.children[0].rotation.z ? 1 : side) * grip[2])
         .applyMatrix4(wagon.driver.matrix)
         .applyMatrix4(wagon.bed.matrix)
         .applyMatrix4(wagon.root.matrix);

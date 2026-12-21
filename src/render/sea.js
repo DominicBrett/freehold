@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { TAU, makeRand, canvasTexture, weather } from './geo.js';
+import { makeRand, canvasTexture, weather } from './geo.js';
 import { ship } from './ship.js';
 import { birds } from './birds.js';
-import { patrolPose, battle } from './patrol.js';
-import { portRoute, nextCall, LEG_SECONDS } from './harbor.js';
+import { battle } from './patrol.js';
+import { Encounters, shipPose, divert } from './encounters.js';
+import { marineLife } from './marine.js';
 
-export function seaTraffic(scene, atlas) {
+export function seaTraffic(scene, atlas, camera) {
   const rand = makeRand(772);
   const map = canvasTexture(512, 256, (g) => {
     for (let i = 0; i < 5000; i++) {
@@ -58,26 +59,20 @@ export function seaTraffic(scene, atlas) {
   });
   const fly = birds(scene),
     fire = battle(scene, mist);
+  const encounters = new Encounters();
+  const wildlife = marineLife(scene, mist, shade, map, atlas);
   let time = 0;
   function update(t, dt, ports, seed) {
     time += dt;
-    const inner = patrolPose(time, false, seed);
-    const outer = patrolPose(time, true, seed);
+    const visit = encounters.update(time, seed, ports, boats, camera);
+    const age = visit ? time - visit.start : 0;
     for (const port of ports) if (port.active) port.transfer();
     boats.forEach((b, i) => {
-      const { root, boat, sails, streamers, freight, wake, kind } = b;
-      let pose;
-      if (kind === 'merchant' && ports.length) {
-        const phase = time / LEG_SECONDS + ((i + 0.29) * ports.length) / 5;
-        b.call = nextCall(ports, phase, b.call);
-        pose = portRoute(ports, phase, b.call);
-        if (pose.transfer != null) b.call.port.transfer(pose.transfer);
-      } else if (kind === 'patrol') {
-        pose = i === 5 ? inner : outer;
-      } else {
-        const a = (i * TAU) / 3 - time * 0.047;
-        pose = { x: 8.97 * Math.cos(a), z: 8.97 * Math.sin(a), yaw: -a + Math.PI / 2, speed: 0.91 };
-      }
+      const { root, boat, sails, streamers, freight, wake } = b;
+      const route = shipPose(i, time, seed, ports, b.call);
+      const pose = b.pose = visit?.ship === i ? divert(route, visit, age) : route;
+      b.call = pose.call;
+      if (pose.transfer != null) b.call.port.transfer(pose.transfer);
       root.position.set(pose.x, 0, pose.z);
       root.rotation.y = pose.yaw;
       const roll = 0.21 + pose.speed * 0.79;
@@ -91,11 +86,14 @@ export function seaTraffic(scene, atlas) {
       wake.scale.z = 1 + Math.sin(4 * t + i) * 0.08;
       wake.scale.x = 0.52 + 0.48 * pose.speed;
     });
-    fire(time, inner, outer);
+    wildlife(visit, age, boats);
+    fire(time, boats[5].pose, boats[6].pose);
     fly(time);
   }
   update.reset = () => {
     time = 0;
+    encounters.reset();
+    wildlife(null);
     for (const b of boats) b.call = null;
   };
   return update;

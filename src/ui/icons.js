@@ -33,6 +33,8 @@ const paths = {
   roll: 'M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3ZM7 7h.5m9 0h.5M12 12h.5M7 17h.5m9 0h.5',
   log: 'M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5',
   chat: 'M3 4h18v13H9l-6 4ZM7 9h10M7 13h6',
+  chatOff: 'M3 3l18 18M8 4h13v11M3 8v13l6-4h5M13 9h4',
+  credits: 'M12 3c-4 5-7 10-6 14l9-2c4-3 6-9 6-13L12 3ZM3 21 16 7M11 13h5M10 14v-4M11 21h10',
   crown: 'M3 6l5 4 4-7 4 7 5-4-2 11H5ZM5 21h14',
   down: 'm5 9 7 7 7-7',
   plus: 'M4 12h16M12 4v16',

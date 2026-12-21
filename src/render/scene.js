@@ -12,9 +12,9 @@ import { ocean } from './ocean.js';
 import { robber } from './robber.js';
 import { highway, town, pier, mill, furnace } from './pieces.js';
 import { Wildlife } from './life.js';
+import { Fireworks } from './fireworks.js';
 import { Traders } from './trade.js';
 import { seaTraffic } from './sea.js';
-import { BeachedWhale } from './whale.js';
 import { terminal, harborOwner } from './harbor.js';
 
 // Island outline: distance from the centre to the coast for a given angle.
@@ -253,7 +253,7 @@ export class BoardView {
     this.groundMap = new THREE.TextureLoader().load('art/ground.png');
     this.groundMap.colorSpace = THREE.SRGBColorSpace;
     this.groundMap.anisotropy = 8;
-    this.traffic = seaTraffic(this.scene, this.groundMap);
+    this.traffic = seaTraffic(this.scene, this.groundMap, this.camera);
     this.traders = new Traders(this.scene);
     D.weather(this.traders.mat, this.groundMap);
 
@@ -277,7 +277,15 @@ export class BoardView {
     this.lastFrame = this.t0;
     this.materialCache = new Map();
     this.pieceGeometry = new Map();
-    this.robber = robber(this.groundMap);
+    this.fireworks = new Fireworks(this.scene);
+    this.smokeTex = canvasTexture(64, 64, (g) => {
+      const fill = g.createRadialGradient(32, 32, 1, 32, 32, 32);
+      fill.addColorStop(0, '#ffffffea');
+      fill.addColorStop(1, '#ffffff00');
+      g.fillStyle = fill;
+      g.fillRect(0, 0, 64, 64);
+    });
+    this.robber = robber(this.groundMap, this.smokeTex);
     this.scene.add(this.robber);
 
     this.resize();
@@ -368,7 +376,7 @@ export class BoardView {
     const statics = [];
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
     D.weather(mat, this.groundMap);
-    const { surfaces, beach } = landscape(
+    const { surfaces } = landscape(
       this.boardGroup, board, rand, coastRadius, this.groundMap, statics, this.time,
     );
     this.surfaces = surfaces;
@@ -377,15 +385,6 @@ export class BoardView {
     D.weather(this.wildlife.mat, this.groundMap);
     this.tokenMeshes = [];
     this.labels = [];
-    this.smokeTex ||= canvasTexture(64, 64, (g) => {
-      const fill = g.createRadialGradient(32, 32, 1, 32, 32, 32);
-      fill.addColorStop(0, '#ffffffea');
-      fill.addColorStop(1, '#ffffff00');
-      g.fillStyle = fill;
-      g.fillRect(0, 0, 64, 64);
-    });
-    this.whale = new BeachedWhale(this.boardGroup, board.seed, beach, this.smokeTex);
-    D.weather(this.whale.body.material, this.groundMap, 0.33);
     for (const h of GEO.hexes) {
       const { terrain, number } = board.hexes[h.id];
       if (number) {
@@ -533,17 +532,17 @@ export class BoardView {
       const owner = harborOwner(port.edge, state.buildings);
       port.setOwner(owner == null ? null : colorHex(colorOf(owner)));
     }
+    this.fireworks.sync(state, state.winner == null ? null : colorHex(colorOf(state.winner)));
     this.traders.sync(state);
     this.wildlife.sync(state);
-    this.whale.sync(state);
     this.moveRobber(state.raider, this.animateNew);
     this.animateNew = true;
   }
 
   clearPieces() {
+    this.fireworks.reset();
     this.traders.reset();
     this.wildlife?.reset();
-    this.whale?.reset();
     for (const port of this.ports || []) port.setOwner(null);
     this.traffic.reset();
     for (const m of this.pieceMeshes.buildings.values()) this.piecesGroup.remove(m);
@@ -606,23 +605,29 @@ export class BoardView {
     const prevHex = this.robberHex;
     this.robberHex = hex;
     const to = this.robberPos(hex);
+    const winter = this.robber.userData.winter;
+    const cold = TERRAIN[this.board.hexes[hex].terrain].resource === 'ore';
+    winter.visible = false;
     this.tokenMeshes?.forEach((t, i) => {
       if (!t) return;
       t.material.color.set(i === hex ? '#7d7466' : '#ffffff');
     });
     if (!animate || prevHex == null) {
+      winter.visible = cold;
       this.robber.position.copy(to);
       return;
     }
     const from = this.robber.position.clone();
     const start = performance.now();
     this.animations.push((now) => {
+      if (this.robberHex !== hex) return true;
       const t = Math.min(1, (now - start) / 900);
       const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
       this.robber.position.lerpVectors(from, to, e);
       this.robber.position.y += Math.sin(t * Math.PI) * 1.4;
       this.robber.rotation.y = t * Math.PI * 2;
       if (t >= 1) {
+        winter.visible = cold;
         this.dust(to.x, TILE_TOP, to.z);
         return true;
       }
@@ -942,15 +947,17 @@ export class BoardView {
     // Electron keeps network timers active while minimized. Avoid paying
     // for a full-rate board render while another window has focus.
     if (!document.hasFocus() && now - this.lastFrame < 100) return;
-    const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
+    const elapsed = (now - this.lastFrame) / 1000;
+    const dt = Math.min(0.05, elapsed);
     this.lastFrame = now;
     const t = (now - this.t0) / 1000;
     this.time.value = t;
     this.robber.userData.beacon.intensity = 0.118 + 0.021 * Math.sin(t * 10) + 0.014 * Math.sin(t * 21);
     this.traffic(t, dt, this.ports, this.board.seed);
     this.wildlife?.update(t, dt);
-    this.whale.update(dt);
     this.traders.update(dt);
+    this.fireworks.update(elapsed); // Stay in sync with the results timer on slower GPUs.
+    this.robber.userData.breathe(dt);
     for (const update of this.animated) update(t, dt);
     // animations may start new animations (e.g. dust after a drop), so collect those separately
     const running = this.animations;

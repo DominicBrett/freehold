@@ -4,18 +4,18 @@ An original peer-to-peer hex-island trading and building game for Windows. You s
 
 ## Download and play (Windows)
 
-**[⬇ Download FREEHOLD for Windows](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Setup-1.2.0.exe)**
+**[⬇ Download FREEHOLD for Windows](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Setup-1.3.0.exe)**
 
 You don't need anything else installed. Steps:
 
-1. Click the download link above. Your browser saves `FREEHOLD-Setup-1.2.0.exe`, usually to your **Downloads** folder.
+1. Click the download link above. Your browser saves `FREEHOLD-Setup-1.3.0.exe`, usually to your **Downloads** folder.
 2. Open the file by double-clicking it.
 3. Windows may show a blue box saying **"Windows protected your PC"**. This happens because the game is new and not signed by a large company. Click **More info**, then **Run anyway**.
 4. Follow the installer. Click **Next** and then **Install**. The game starts when the installer finishes.
 5. To play again later, double-click **FREEHOLD** on your Desktop, or type `FREEHOLD` into the Windows search bar.
 
 **Prefer not to install anything?** Download the
-[portable version](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Portable-1.2.0.exe)
+[portable version](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Portable-1.3.0.exe)
 instead. It's a single file that runs when you double-click it. The first start takes a few seconds.
 
 All versions are on the [Releases page](https://github.com/DominicBrett/freehold/releases).
@@ -67,11 +67,12 @@ In an online lobby, the host can add a bot and choose its level beside its name.
 
 - FREEHOLD starts in fullscreen. Use **F11** or the **Fullscreen** switch in Settings to play in a window.
 - **Esc** cancels a placement, closes a dialog, or opens the game menu. The match continues while the menu is open.
-- Gray actions are unavailable. A red ring marks each missing resource and the gold tabs show how many pieces you have left. Hover over an action for the exact cost and reason.
+- Gray actions are unavailable. A red ring marks each missing resource and the gold tabs show your remaining pieces. **Develop** shows how many cards are left in the shared deck. Hover over an action for the exact cost and reason.
 - Press **T** to trade. The bank keeps your selection for repeat exchanges while supplies last. Under **Players**, send an offer, select a reply to review it and confirm one deal. On another player's turn, use **Counteroffer** to edit either side of their proposal. Bots can negotiate too.
 - Read **You give** and **You receive** from your side of the deal. If someone declines your counteroffer, a notice appears above the board and the decision stays in Activity.
 - Each match starts with **Open to trades** enabled. Switch it off below the player list to withdraw your reply and silence incoming offers. You can still use the bank and make your own offers on your turn.
-- Choose the smiley to send a painted emote. Click the speaker beside another player's name in the lobby or standings to mute their chat and emotes for the session. Click again to unmute. Trades and game activity remain visible.
+- Choose the smiley to send a painted sheep emote. Click the speaker beside a player or bot to mute them, or the speech bubble beside Chat to mute the whole table. These choices last for the session.
+- **Settings → Disable chat and emotes** hides chat and reactions in lobbies and games on this device. Trades, Activity and connection notices remain available. An offline English filter checks messages and names. Bots use a neutral name if a previous save or peer supplies a blocked one.
 - Hover over a resource to see your hand, the bank supply and your best exchange rate. Collapse Activity and Chat with the arrow, or press **Enter** to open chat.
 - **W A S D** or the arrow keys move the camera around the island. Drag with the left mouse button to rotate, drag with the right to pan, and scroll to zoom. **Home** returns to the overview.
 - Press **H** or select the eye button for a scenic view without the HUD or tile labels. Press **H** again or **Esc** to return. The HUD also returns when your turn begins.
@@ -86,8 +87,10 @@ In an online lobby, the host can add a bot and choose its level beside its name.
 - **Players** each get a unique portrait (16 to choose from) and colour, plus emotes and chat.
 - **Audio.** Twelve orchestral pieces by [Scott Buckley](https://www.scottbuckley.com.au/) play offline and crossfade over the island. See the current title or skip ahead in **Settings → Audio**. The master, music and effects sliders control the mix. Music and effects have separate switches, and the HUD has a quick mute button. [Track list, credits and licences](src/audio/assets/CREDITS.md).
 - **Terrain and weather.** Wind moves through fields of grain, pines and broadleaf trees. Worn tracks connect the meadows, clay terraces, snowy ridges and half-buried ruins. Look inside the mountain mines to find a pair of glowing eyes that blink from time to time. Waves break along rocky beaches and sunlight ripples across the shallows.
-- **Wildlife.** Sheep choose fresh grazing spots and scatter when a bear hunts from a neighbouring forest. The bones fade before a new sheep joins the flock. Once any player reaches 7 public victory points, two lambs join each wool pasture. On rare occasions a whale washes ashore for three player turns before slipping back into the sea.
-- **Road traffic.** Horse-drawn wagons and cattle herders appear as soon as a continuous road connects two settlements or cities. They pass through intermediate towns and skip dead ends. The kerbs and two inset rows of paving show who owns each stretch. Roads of different colors can form one route. To require city upgrades at both ends, choose **Settings → Road traffic → Upgraded cities only**.
+- **Wildlife.** Sheep choose fresh grazing spots and scatter when a bear hunts from a neighbouring forest. The bones fade before a new sheep joins the flock. Once any player reaches 7 public victory points, two lambs join each wool pasture. Look offshore for leaping dolphins, rarer surfacing whales and patrols steering around schools of fish. On snowy Peaks, the Robber wraps up in a scarf and you can see his breath.
+- **Road traffic.** Horse-drawn wagons and cattle herders appear as soon as a continuous road connects two settlements or cities. They pass through intermediate towns and skip dead ends. The kerbs and two inset rows of paving show who owns each stretch. Roads of different colors can form one route.
+- **Victory.** Fireworks launch from the winner’s settlements and cities in their colour. Travellers stop and cheer along the winning roads. Select **View board** on the results screen to look around.
+- **Credits.** Open **Credits** from the main menu for the soundtrack, sound effects, artwork and software credits.
 - **Shipping.** A settlement or city on either end of a harbor adds a crane. Merchants furl their sails and exchange cargo at these piers. Most patrols pass peacefully, but sometimes the two ships shorten sail and trade broadsides. Right-drag to pan out to the ships and press **Home** to return to the island.
 
 These animations run locally and leave resources, turn timing and scoring unchanged.

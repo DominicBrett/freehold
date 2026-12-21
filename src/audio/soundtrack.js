@@ -16,6 +16,8 @@ const INTERLUDES = [
   ['a-dragons-lullaby-2023', 'A Dragon’s Lullaby'],
 ];
 
+export const TRACKS = [...THEMES, ...INTERLUDES];
+
 function shuffled(tracks) {
   const order = [...tracks];
   for (let i = order.length - 1; i > 0; i--) {

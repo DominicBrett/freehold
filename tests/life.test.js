@@ -21,7 +21,6 @@ test('road traffic needs two distinct towns with an unbroken connection', () => 
   assert.deepEqual(tradeRoutes(roads, start), []);
   const mixed = { ...start, [ring.vertices[3]]: { type: 'settlement' } };
   assert.equal(tradeRoutes(roads, mixed).length, 1);
-  assert.deepEqual(tradeRoutes(roads, mixed, true), []);
   assert.deepEqual(tradeRoutes(roadsFor(roadIds.filter((e) => e !== roadIds[2])), cities(37, 39)), []);
   const [loopRoute] = tradeRoutes(roads, cities(ring.vertices[0], ring.vertices[3]));
   assert.equal(loopRoute.length, 4);
@@ -53,17 +52,12 @@ test('the first connected setup settlements dispatch a wagon and herd in the pla
   traders.update(0.5);
   actors.forEach(({ root }, i) => assert.ok(root.position.distanceTo(start[i]) > 0.04));
 
-  const view = redactFor(state, 0);
-  traders.citiesOnly = true;
-  traders.sync(view);
-  assert.equal(traders.trips.length, 0);
-  traders.citiesOnly = false;
-  traders.sync(view);
+  traders.sync(redactFor(state, 0));
   assert.equal(traders.trips.length, 1);
   traders.reset();
 });
 
-test('upgrades preserve traffic and enable city-only routes once both ends qualify', () => {
+test('upgrades preserve traffic and the position of a moving caravan', () => {
   const state = { roads: roadsFor(roadIds), buildings: cities(37, 39) };
   state.buildings[37].type = 'settlement';
   const traders = new Traders(new Group());
@@ -73,10 +67,30 @@ test('upgrades preserve traffic and enable city-only routes once both ends quali
   const distance = trip.distance;
   state.buildings[37].type = 'city';
   traders.sync(state);
-  traders.citiesOnly = true;
-  traders.sync(state);
   assert.equal(traders.trips[0], trip);
   assert.equal(trip.distance, distance);
+  traders.reset();
+});
+
+test('winning roads stop the caravan and animate the driver, drover and animals', () => {
+  const state = { roads: roadsFor(roadIds), buildings: cities(37, 39) };
+  const traders = new Traders(new Group());
+  traders.sync(state);
+  const trip = traders.trips[0];
+  const distance = trip.distance;
+  traders.sync({ ...state, winner: 0, phase: 'ended' });
+  traders.update(0.1);
+  const [horse, cart] = trip.wagon.members;
+  const [cow, , , herder] = trip.herd.members;
+  const pose = () => [horse.body.rotation.z, cart.driver.rotation.z, cow.head.rotation.y,
+    herder.root.children[0].rotation.y];
+  const before = pose();
+  traders.update(0.45);
+  assert.equal(trip.distance, distance);
+  pose().forEach((v, i) => assert.ok(Number.isFinite(v) && v !== before[i]));
+  traders.sync({ ...state, winner: 1, phase: 'ended' });
+  traders.update(0.5);
+  assert.ok(trip.distance > distance);
   traders.reset();
 });
 

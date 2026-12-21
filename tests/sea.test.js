@@ -5,8 +5,8 @@ import { GEO, generateMap } from '../src/game/board.js';
 import { berth, terminal, harborOwner, portRoute, nextCall, freightPosition } from '../src/render/harbor.js';
 import { patrolPose, salvos, battle } from '../src/render/patrol.js';
 import { flightPath } from '../src/render/birds.js';
-import { whaleBeach } from '../src/render/terrain.js';
-import { BeachedWhale, whaleVisit } from '../src/render/whale.js';
+import { Encounters, shipPose, swimPose, divert } from '../src/render/encounters.js';
+import { marineLife } from '../src/render/marine.js';
 
 function coastline() {
   return generateMap(512)
@@ -126,54 +126,74 @@ test('patrols meet offshore, exchange salvos, and leave no lingering effects', (
   assert.ok(scene.children.every((o) => !o.visible));
 });
 
-test('a whale visits for three consecutive turns at a quiet beach between piers', () => {
-  const docks = coastline().map((port) => port.dock);
-  const starts = new Set();
-  for (let seed = 0; seed < 32; seed++) {
-    const { x, z } = whaleBeach(generateMap(seed), () => 4.8);
-    assert.ok(docks.every((dock) => Math.hypot(dock.x - x, dock.z - z) > 1.4));
-    for (const first of [1, 61]) {
-      const turns = Array.from({ length: 60 }, (_, i) => first + i);
-      const visits = turns.filter((turn) => whaleVisit(seed, turn) != null);
-      const start = visits[0];
-      assert.deepEqual(visits, [start, start + 1, start + 2]);
-      starts.add(start - first);
+test('pods outnumber whales, stay offshore and give every ship clearance over repeated visits', () => {
+  const ports = coastline();
+  for (const seed of [42, 79, 512]) {
+    const boats = Array.from({ length: 9 }, () => ({}));
+    const encounters = new Encounters();
+    const counts = { dolphins: 0, whale: 0, fish: 0 };
+    let last, closest = Infinity, passes = 0;
+    for (let frame = 0; frame < 480 * 20; frame++) {
+      const time = frame / 20;
+      if (frame % 180 === 0) ports[(frame / 180) % ports.length].active = true;
+      const visit = encounters.update(time, seed, ports, boats);
+      if (visit && visit !== last) counts[visit.kind]++;
+      last = visit;
+      const age = visit && time - visit.start;
+      const center = visit && swimPose(visit, age);
+      for (const [i, boat] of boats.entries()) {
+        let p = shipPose(i, time, seed, ports, boat.call);
+        boat.call = p.call;
+        if (visit?.ship === i) {
+          assert.equal(p.furled, 0);
+          const route = divert(p, visit, age);
+          if (age === 0 || age === visit.length / 2) {
+            const shift = Math.hypot(route.x - p.x, route.z - p.z);
+            if (age === 0) assert.ok(shift < 1e-8);
+            else { assert.ok(shift > 1.2); passes++; }
+          }
+          p = route;
+        }
+        if (center) {
+          assert.ok(Math.hypot(center.x, center.z) > 6.6);
+          const gap = Math.hypot(p.x - center.x, p.z - center.z);
+          if (visit.kind === 'fish') assert.ok(gap > 1.02);
+          else closest = Math.min(closest, gap);
+        }
+      }
     }
+    assert.ok(closest > 1.4, 'no hull touches a surfacing mammal');
+    assert.ok(counts.dolphins > counts.whale && counts.whale >= 1);
+    assert.ok(passes >= 2);
+    encounters.reset();
+    assert.equal(encounters.update(0, seed, ports, boats), null);
   }
-  assert.ok(starts.size > 10);
 });
 
-test('whale arrival, time ashore, reconnect, departure and reset follow the public turn', () => {
-  const seed = 79, beach = whaleBeach(generateMap(seed), () => 4.8);
-  const whale = new BeachedWhale(new Group(), seed, beach, new Texture());
-  const sync = (turnNumber, phase = 'play') => whale.sync({ phase, turnNumber });
-  sync(8, 'setup');
-  assert.equal(whale.root.visible, false);
-  sync(7);
-  assert.equal(whale.root.visible, false);
-  sync(8);
-  assert.ok(whale.root.visible && whale.body.position.z > 0.5);
-  whale.update(2);
-  sync(8);
-  whale.update(2);
-  assert.equal(whale.body.position.z, 0);
-  whale.update(300);
-  sync(9);
-  sync(10);
-  assert.ok(whale.root.visible && whale.body.position.y > 0);
-  whale.reset();
-  assert.equal(whale.root.visible, false);
-  sync(10);
-  assert.ok(whale.root.visible && whale.body.position.z === 0);
-  sync(11);
-  whale.update(1);
-  assert.ok(whale.body.position.z > 0);
-  sync(11);
-  whale.update(1);
-  assert.equal(whale.root.visible, false);
-  sync(9);
-  sync(9, 'ended');
-  assert.equal(whale.root.visible, false);
+test('marine rigs surface, flex, dive and clear their spray between visits', () => {
+  const scene = new Group(), tex = new Texture();
+  const update = marineLife(scene, tex, tex, tex, tex);
+  const root = scene.children[0];
+  update(null);
+  assert.ok(scene.children.every(o => !o.visible), 'no idle splash meshes at the centre of the island');
+  for (const [kind, length, index] of [['dolphins', 8, 2], ['whale', 9, 1], ['fish', 14, 0]]) {
+    const visit = { kind, angle: 0, radius: 7, speed: 0.5, length };
+    let high = -Infinity, low = Infinity;
+    for (let frame = 0; frame < length * 20; frame++) {
+      update(visit, frame / 20, []);
+      const rig = root.children[index];
+      assert.ok(root.visible && rig.visible);
+      if (index) {
+        const body = rig.children.at(-1);
+        high = Math.max(high, body.position.y);
+        low = Math.min(low, body.position.y);
+        assert.ok(Number.isFinite(body.morphTargetInfluences[0]));
+      } else assert.ok(rig.instanceMatrix.array.every(Number.isFinite));
+    }
+    if (index) assert.ok(high > -0.1 && low < -0.4);
+    update(null);
+    assert.ok(scene.children.every(o => !o.visible));
+  }
 });
 
 test('flocks cross in formation, leave the map and return on a different heading', () => {

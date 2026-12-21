@@ -23,6 +23,7 @@ export function patrolPose(seconds, outside, seed) {
     x: r * Math.cos(a),
     z: r * Math.sin(a),
     yaw: -a - (direction * Math.PI) / 2,
+    angularSpeed: direction * Math.PI / PERIOD * (1 - 0.64 * Math.cos(TAU * delta)),
     speed: 0.61 - 0.39 * Math.cos(TAU * delta),
     furled: engaged ? 0.57 * (1 - smooth(4.5, 9, Math.abs(clock))) : 0,
     recoil: shotAge < 0 ? 0 : 0.14 * Math.sin(shotAge * 7) * Math.exp(-shotAge * 2.6),

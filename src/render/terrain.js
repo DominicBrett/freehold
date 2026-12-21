@@ -244,18 +244,6 @@ function rocks(parts, rand, x, y, z, r, base) {
   parts.push(boulder.rotateY(angle).translate(x, y, z));
 }
 
-// The outermost capes without a pier have room between the road and the
-// water for a whale. Keep a strip of sand clear along the chosen waterline.
-export function whaleBeach(board, radius) {
-  const capes = GEO.coastal.filter(
-    (e) => Math.hypot(e.x, e.y) > 4.3 && !board.harbors.some((p) => p.edge === e.id),
-  );
-  const edge = capes[Math.floor(makeRand(board.seed ^ 0xb34c)() * capes.length)];
-  const angle = Math.atan2(edge.y, edge.x);
-  const r = radius(angle) - 0.125;
-  return { angle, x: Math.cos(angle) * r, z: Math.sin(angle) * r };
-}
-
 function shoreline(parts, trees, radius, board, rand) {
   // Leave both approaches to each landing clear.
   const paths = board.harbors.flatMap(({ edge }) => {
@@ -273,13 +261,6 @@ function shoreline(parts, trees, radius, board, rand) {
       w = GEO.vertices[e.b];
     return new THREE.Line3(new THREE.Vector3(v.x, 0, v.y), new THREE.Vector3(w.x, 0, w.y));
   });
-  const beach = whaleBeach(board, radius);
-  const ends = [-0.51, 0.46].map((d) => new THREE.Vector3(
-    beach.x + d * Math.sin(beach.angle),
-    0,
-    beach.z - d * Math.cos(beach.angle),
-  ));
-  const strand = new THREE.Line3(...ends);
   const pt = new THREE.Vector3(),
     nearest = new THREE.Vector3();
   for (let j = 0; j < 83; j++) {
@@ -296,7 +277,6 @@ function shoreline(parts, trees, radius, board, rand) {
       const size = 0.018 + rand() ** 2 * (outcrop ? 0.172 : 0.071);
       pt.set(x, 0, z);
       const footprint = y > 0.19 && i % 2 === 0 ? 0.112 : size;
-      if (strand.closestPointToPoint(pt, true, nearest).distanceTo(pt) < 0.2 + footprint) continue;
       if (
         paths.some((path) => path.closestPointToPoint(pt, true, nearest).distanceTo(pt) < 0.092 + footprint)
       )
@@ -319,7 +299,6 @@ function shoreline(parts, trees, radius, board, rand) {
       }
     }
   }
-  return beach;
 }
 
 function ruins(parts, h, height, rand) {
@@ -585,7 +564,7 @@ export function landscape(group, board, rand, radius, map, parts, time) {
       parts.push(finish(mouth).translate(...site.entrance.toArray()));
     }
   }
-  const beach = shoreline(parts, trees, radius, board, rand);
+  shoreline(parts, trees, radius, board, rand);
   group.add(trees.mesh());
-  return { surfaces, beach };
+  return { surfaces };
 }

@@ -1,7 +1,7 @@
 import { Soundtrack } from './soundtrack.js';
 
 const SETTINGS_KEY = 'freehold.audio';
-const DEFAULTS = { master: 0.8, music: 0.55, sfx: 0.8, musicOn: true, sfxOn: true };
+const DEFAULTS = { master: 0.8, music: 0.55, sfx: 0.8, musicOn: true, sfxOn: true, muted: false };
 
 function loadSettings() {
   try {
@@ -95,7 +95,7 @@ class AudioEngine {
       if (initial) node.gain.value = value;
       else node.gain.setTargetAtTime(value, this.ctx.currentTime, 0.035);
     };
-    level(this.master, s.master);
+    level(this.master, s.muted ? 0 : s.master);
     level(this.musicBus, s.musicOn ? s.music * 0.82 : 0);
     level(this.sfxBus, s.sfxOn ? s.sfx : 0);
   }

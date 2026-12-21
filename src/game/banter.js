@@ -2,6 +2,8 @@
 // banterFor() is pure: it compares the state before and after one action and
 // returns the lines bot seats should say. The session decides when to send them.
 
+import { safeName } from './moderation.js';
+
 export const BANTER = {
   robbed: [
     'You insolent fool, {thief}. I shall remember this at the next treaty.',
@@ -78,7 +80,7 @@ export function banterFor(prev, next, { isBot, name, pick = (kind, lines) => lin
   if (!prev || !next) return out;
   const say = (seat, kind, vars = {}) => {
     if (seat == null || !isBot(seat)) return;
-    const text = pick(kind, BANTER[kind]).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+    const text = pick(kind, BANTER[kind]).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? safeName(vars[k], 'my rival') : m));
     out.push({ seat, kind, text });
   };
   for (const e of next.events || []) {

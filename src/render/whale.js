@@ -1,19 +1,8 @@
 import * as THREE from 'three';
 import { hide } from './animals.js';
-import { makeRand, model, paint, round, smooth, TAU } from './geo.js';
+import { model, paint, round, smooth, TAU } from './geo.js';
 
-const ARRIVAL_SECONDS = 4;
-const DEPARTURE_SECONDS = 2;
-
-// Pick one three-turn visit per 60 turns, leaving a gap on both sides.
-// Deriving the window from the map and turn also works when rejoining a game.
-export function whaleVisit(seed, turn) {
-  const cycle = Math.floor((turn - 1) / 60);
-  const start = 60 * cycle + 5 + Math.floor(50 * makeRand(seed ^ (0x71de + cycle))());
-  return turn >= start && turn < start + 3 ? start : null;
-}
-
-function whaleModel() {
+export function whaleModel() {
   const slate = '#385473', dark = '#243953';
   const skin = hide([
     [-0.56, 0.055, 0, 0],
@@ -93,7 +82,7 @@ function whaleModel() {
 }
 
 // A short column of spray breaks into droplets that fall back under gravity.
-function blowhole(body, map) {
+export function blowhole(body, map) {
   const plume = new THREE.Group();
   plume.position.set(0.203, 0.17, 0);
   body.add(plume);
@@ -127,60 +116,4 @@ function blowhole(body, map) {
     }
     drops.instanceMatrix.needsUpdate = true;
   };
-}
-
-export class BeachedWhale {
-  constructor(group, seed, beach, mist) {
-    this.seed = seed;
-    this.root = new THREE.Group();
-    this.root.position.set(beach.x, 0, beach.z);
-    this.root.rotation.y = Math.PI / 2 - beach.angle;
-    this.body = whaleModel();
-    this.blow = blowhole(this.body, mist);
-    this.root.add(this.body);
-    group.add(this.root);
-    this.reset();
-  }
-
-  reset() {
-    this.visit = null;
-    this.age = this.progress = 0;
-    this.root.visible = false;
-  }
-
-  sync({ phase, turnNumber }) {
-    if (phase !== 'play') return this.reset();
-    const visit = whaleVisit(this.seed, turnNumber);
-    if (visit === this.visit) return;
-    this.visit = visit;
-    if (visit == null) return; // The next wave carries it out.
-    this.root.visible = true;
-    this.progress = turnNumber === visit ? 0 : 1;
-    this.age = this.progress * ARRIVAL_SECONDS;
-    this.update(0);
-  }
-
-  update(dt) {
-    if (!this.root.visible) return;
-    const t = (this.age += dt);
-    // Local +Z is out to sea. A swell rolls the whale broadside onto
-    // the slope. Only the arrival and departure use wall-clock time.
-    const step = this.visit ? dt / ARRIVAL_SECONDS : -dt / DEPARTURE_SECONDS;
-    const p = THREE.MathUtils.clamp(this.progress + step, 0, 1);
-    this.progress = p;
-    if (!p && !this.visit) return this.reset();
-    const ashore = smooth(0.53, 1, p);
-    const swim = 1 - ashore;
-    const lift = Math.sin(t * 4.2);
-    const body = this.body;
-    body.position.set(
-      -0.34 * swim,
-      -0.47 + 0.446 * smooth(0, 0.36, p) + 0.137 * ashore + 0.032 * swim * lift,
-      0.82 * (1 - smooth(0, 1, p)),
-    );
-    body.rotation.set(-0.19 * ashore, 0.87 - 0.65 * ashore, 0.13 * ashore + swim * 0.081 * lift, 'YXZ');
-    body.morphTargetInfluences[0] = 0.24 + 0.13 * Math.sin(1.7 * t) + swim * 0.76 * Math.cos(4.2 * t);
-    body.scale.y = 1 + 0.022 * Math.sin(t * 1.5);
-    this.blow(ashore === 1 ? (t - ARRIVAL_SECONDS - 0.2) % 13 : -1);
-  }
 }

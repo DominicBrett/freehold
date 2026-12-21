@@ -2,6 +2,7 @@
 import { joinRoom } from 'trystero';
 import { createGame, applyAction, redactFor, RuleError } from '../game/rules.js';
 import { botAction } from '../game/bot.js';
+import { chatText, safeName } from '../game/moderation.js';
 import { banterFor } from '../game/banter.js';
 import { generateMap } from '../game/board.js';
 import { startMatch, countEvents } from '../game/matches.js';
@@ -127,13 +128,30 @@ export class Directory extends Emitter {
 function sanitizeAdvert(d) {
   return {
     id: String(d.id || '').slice(0, 12),
-    name: String(d.name || 'Lobby').slice(0, 40),
-    host: String(d.host || '?').slice(0, 24),
+    name: safeName(d.name, 'Lobby', 40),
+    host: safeName(d.host),
     locked: !!d.locked,
     players: Math.max(0, Math.min(6, d.players | 0)),
     max: Math.max(2, Math.min(4, d.max | 0)),
     status: d.status === 'playing' ? 'playing' : 'open',
   };
+}
+
+// Older builds can still send unmoderated names and chat history.
+function cleanLobby(lobby) {
+  lobby.name = safeName(lobby.name, 'Lobby', 40);
+  for (const seat of lobby.seats) seat.profile.name = safeName(seat.profile.name);
+  return lobby;
+}
+
+function cleanPlayers(state) {
+  for (const player of state?.players ?? []) player.name = safeName(player.name);
+  return state;
+}
+
+function cleanMessage(msg) {
+  const text = chatText(msg?.text);
+  return text ? { ...msg, text, name: msg.system ? '' : safeName(msg.name) } : null;
 }
 
 // Wrap trystero action into [send(data, target?), onMessage(fn)]
@@ -164,6 +182,8 @@ export class BaseSession extends Emitter {
     this.mySeat = -1;
     this.chat = [];
     this.muted = new Set();
+    this.chatMuted = false;
+    this.chatDisabled = false;
     this.listeners = [];
     this.now = () => Date.now();
   }
@@ -181,6 +201,8 @@ export class BaseSession extends Emitter {
     next.net = this.net;
     next.chat = this.chat;
     next.muted = this.muted;
+    next.chatMuted = this.chatMuted;
+    next.chatDisabled = this.chatDisabled;
     next.now = this.now;
     this.room = this.net = null;
   }
@@ -192,7 +214,9 @@ export class BaseSession extends Emitter {
   }
 
   isMuted(msg) {
-    return !msg.system && this.muted.has(msg.playerId ?? this.playerId(msg.seat));
+    if (msg.system) return false;
+    const sender = msg.playerId ?? this.playerId(msg.seat);
+    return this.chatDisabled || this.muted.has(sender) || (this.chatMuted && sender !== this.playerId(this.mySeat));
   }
 }
 
@@ -205,10 +229,11 @@ export class HostSession extends BaseSession {
     this.online = online;
     this.directory = directory;
     this.password = password;
+    profile = { ...profile, name: safeName(profile.name) };
     this.profile = profile;
     this.lobby = {
       id: randomId(6),
-      name: name || `${profile.name}'s table`,
+      name: safeName(name, `${profile.name}'s table`, 40),
       locked: !!password,
       max: maxPlayers,
       seed: (rngSecure() * 2 ** 32) >>> 0,
@@ -312,6 +337,8 @@ export class HostSession extends BaseSession {
 
   static load(data, seat, directory, now) {
     const { lobby, online, state, match, botMemos, nextPlayerId, pwHash } = structuredClone(data);
+    cleanLobby(lobby);
+    cleanPlayers(state);
     const host = new HostSession({ profile: lobby.seats[seat].profile, online, directory });
     Object.assign(host, { lobby, mySeat: seat, state, match, botMemos, nextPlayerId, pwHash, now });
     return host;
@@ -415,7 +442,7 @@ export class HostSession extends BaseSession {
   uniqueProfile(want, ignoreSeat = -1) {
     const taken = (key, val) => this.lobby.seats.some((s, i) => i !== ignoreSeat && s.profile[key] === val);
     const p = {
-      name: String(want?.name || 'Settler').replace(/[<>]/g, '').slice(0, 18) || 'Settler',
+      name: safeName(want?.name),
       avatar: Number.isInteger(want?.avatar) ? ((want.avatar % AVATAR_COUNT) + AVATAR_COUNT) % AVATAR_COUNT : 0,
       color: PLAYER_COLORS.some((c) => c.id === want?.color) ? want.color : PLAYER_COLORS[0].id,
     };
@@ -427,7 +454,7 @@ export class HostSession extends BaseSession {
       if (free) p.color = free.id;
     }
     let base = p.name, k = 2;
-    while (taken('name', p.name)) p.name = `${base} ${k++}`;
+    while (taken('name', p.name)) p.name = `${base.slice(0, 16)} ${k++}`;
     return p;
   }
 
@@ -585,7 +612,7 @@ export class HostSession extends BaseSession {
 
   setSettings({ name, max, winPoints, turnTimer }) {
     if (this.lobby.started) return;
-    if (name) this.lobby.name = String(name).slice(0, 40);
+    if (name) this.lobby.name = safeName(name, 'Lobby', 40);
     // A table needs room for two players, and junk input must not leave NaN in the lobby.
     if (Number.isInteger(max)) this.lobby.max = Math.max(2, this.lobby.seats.length, Math.min(4, max));
     if (Number.isInteger(winPoints)) this.lobby.winPoints = Math.max(5, Math.min(15, winPoints));
@@ -856,12 +883,13 @@ export class HostSession extends BaseSession {
   }
 
   sendChat(text) {
-    const t = String(text).trim().slice(0, 200);
-    if (!t) return;
-    this.pushChat({ seat: this.mySeat, name: this.lobby.seats[this.mySeat].profile.name, text: t });
+    if (this.chatDisabled) return;
+    this.pushChat({ seat: this.mySeat, name: this.lobby.seats[this.mySeat].profile.name, text });
   }
 
   pushChat(msg) {
+    msg = cleanMessage(msg);
+    if (!msg) return;
     msg.ts = Date.now();
     if (!msg.system) msg.playerId = this.playerId(msg.seat);
     this.chat.push(msg);
@@ -885,12 +913,11 @@ export class HostSession extends BaseSession {
     const seat = this.lobby.seats[i];
     if (seat.lastChat && now - seat.lastChat < 400) return; // flood guard
     seat.lastChat = now;
-    const t = String(d.text || '').trim().slice(0, 200);
-    if (t) this.pushChat({ seat: i, name: seat.profile.name, text: t });
+    this.pushChat({ seat: i, name: seat.profile.name, text: d.text });
   }
 
   sendEmote(emote) {
-    this.relayEmote(this.mySeat, emote);
+    if (!this.chatDisabled) this.relayEmote(this.mySeat, emote);
   }
 
   relayEmote(seat, emote) {
@@ -945,7 +972,7 @@ export class ClientSession extends BaseSession {
     super();
     this.online = true;
     this.directory = directory;
-    this.profile = profile;
+    this.profile = { ...profile, name: safeName(profile.name) };
     this.hostPeer = null;
   }
 
@@ -994,8 +1021,8 @@ export class ClientSession extends BaseSession {
     this.next = null;
     this.hostPeer = peerId;
     this.mySeat = d.seat;
-    this.lobby = d.lobby;
-    this.chat = d.chat || [];
+    this.lobby = cleanLobby(d.lobby);
+    this.chat = (d.chat || []).map(cleanMessage).filter(Boolean);
     this.pending?.resolve(this);
     this.pending = null;
     this.emit('lobby', this.lobby);
@@ -1033,15 +1060,17 @@ export class ClientSession extends BaseSession {
     fromHost('lobby', d => {
       const id = this.lobby.seats[this.mySeat]?.playerId;
       if (id != null) this.mySeat = d.seats.findIndex(s => s.playerId === id);
-      this.lobby = d;
+      this.lobby = cleanLobby(d);
       if (!d.started) this.view = null;
       this.emit('lobby', d);
     });
     fromHost('state', d => {
-      this.view = d;
+      this.view = cleanPlayers(d);
       this.emit('state', d);
     });
     fromHost('chat', d => {
+      d = cleanMessage(d);
+      if (!d) return;
       this.chat.push(d);
       if (this.chat.length > 100) this.chat.shift();
       this.emit('chat', d);
@@ -1067,17 +1096,18 @@ export class ClientSession extends BaseSession {
   }
 
   setMyProfile(p) {
-    this.profile = p;
-    if (!this.retry) this.net?.prof[0](p, this.hostPeer);
+    this.profile = { ...p, name: safeName(p.name) };
+    if (!this.retry) this.net?.prof[0](this.profile, this.hostPeer);
   }
 
   sendChat(text) {
-    const t = String(text).trim().slice(0, 200);
+    if (this.chatDisabled) return;
+    const t = chatText(text);
     if (t && !this.retry) this.net?.chat[0]({ text: t }, this.hostPeer);
   }
 
   sendEmote(emote) {
-    if (!this.retry) this.net?.emote[0]({ emote }, this.hostPeer);
+    if (!this.chatDisabled && !this.retry) this.net?.emote[0]({ emote }, this.hostPeer);
   }
 
   close(reason, saved = false) {

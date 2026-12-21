@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TAU, round, box, beam, column, model, finish, paint, makeRand, weather } from './geo.js';
+import { TAU, smooth, round, box, beam, column, model, finish, paint, makeRand, weather } from './geo.js';
 
 // Rings trace the hem, waist, shoulders and hood. The cloak pools behind
 // the feet and the folds narrow towards the top of the garment.
@@ -26,7 +26,58 @@ function drape(rings, color, seed) {
   return paint(g, color, 0.068, makeRand(seed));
 }
 
-export function robber(atlas) {
+// Two turns of striped wool and a knotted, fringed end on the side
+// opposite the lantern. The loose end flutters from the knot.
+function winterClothes(root, material, mist) {
+  const winter = new THREE.Group();
+  const yarn = '#11858c', trim = '#ffd783';
+  const wool = [round(yarn, -0.071, 0.324, 0.069, 0.035, 0.031, 0.029, 16)];
+  for (const [height, radius, thickness, color] of [
+    [0.321, 0.094, 0.019, '#126372'], [0.332, 0.096, 0.016, trim],
+    [0.342, 0.095, 0.018, yarn], [0.354, 0.09, 0.011, '#26a4a0'],
+  ]) {
+    wool.push(paint(new THREE.TorusGeometry(radius, thickness, 10, 44), color)
+      .rotateX(Math.PI / 2).scale(1, 1, 0.91).rotateZ(0.073).translate(0, height, 0));
+  }
+  const fringe = [];
+  for (let i = 0; i < 18; i++) {
+    fringe.push(box([3, 12, 14].includes(i) ? trim : yarn, 0, -0.009 * i,
+      0.021 * Math.sin(i * 0.17), 0.056, 0.01, 0.014));
+  }
+  for (let i = -3; i <= 3; i++)
+    fringe.push(beam(trim, [i * 0.008, -0.154, 0.005], [i * 0.009, -0.174 - (i % 2) * 0.004, 0.003], 0.003));
+  const tail = model(fringe, material);
+  tail.position.set(-0.073, 0.317, 0.085);
+  winter.add(model(wool, material), tail);
+  const breath = Array.from({ length: 6 }, () => {
+    const puff = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: mist, color: '#ebfaff', transparent: true, depthWrite: false,
+    }));
+    winter.add(puff);
+    return puff;
+  });
+  root.add(winter);
+  winter.visible = false;
+  root.userData.winter = winter;
+  let time = 0;
+  root.userData.breathe = (dt) => {
+    if (!winter.visible) { time = 0; return; }
+    time += dt;
+    tail.rotation.set(-0.11 + 0.103 * Math.cos(time * 3.5), -0.25, -0.39 + 0.103 * Math.sin(time * 4));
+    breath.forEach((puff, i) => {
+      const age = time % 2.68 - i * 0.082;
+      puff.visible = age > 0 && age < 1.44;
+      if (!puff.visible) return;
+      const reach = 1 - Math.exp(-2.25 * age);
+      puff.position.set(-0.052 * age + 0.014 * Math.sin(age * 5 + i), 0.373 + age * age * 0.089,
+        0.098 + (0.186 + 0.013 * i) * reach);
+      puff.scale.setScalar(0.041 + 0.138 * age);
+      puff.material.opacity = 0.63 * (1 - smooth(0.08, 1.44, age));
+    });
+  };
+}
+
+export function robber(atlas, mist) {
   const root = new THREE.Group();
   const brass = '#dfa454',
     leather = '#5f3723',
@@ -101,6 +152,7 @@ export function robber(atlas) {
   });
   weather(fabric, atlas);
   root.add(model(parts, fabric));
+  winterClothes(root, fabric, mist);
   root.add(
     new THREE.Mesh(
       // The beacon remains legible even when the figure stands among trees.

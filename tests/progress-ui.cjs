@@ -116,7 +116,13 @@ app.whenReady().then(async () => {
     s.broadcastState();
     check(results().length === 1, 'practice win saved once');
   `);
-  await sleep(900);
+  await sleep(1700);
+  await run(`
+    check(a.board.fireworks.launches.length === 5, 'one launcher per winning building');
+    check(!q('[data-key=winner]'), 'first volley visible before scores');
+  `);
+  await shot('fireworks');
+  await sleep(2650);
   await run(`
     click('[data-key=winner] [data-menu]');
     click('[data-act=stats]');

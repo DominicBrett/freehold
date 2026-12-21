@@ -7,11 +7,11 @@ const roadSpeed = 0.153;
 
 // Keep going through cities during the search. Prefer a single through service
 // over two overlapping routes ending at the same intermediate city.
-export function tradeRoutes(roads, buildings, citiesOnly = false) {
+export function tradeRoutes(roads, buildings) {
   const towns = new Set(
     Object.keys(buildings)
       .map(Number)
-      .filter((v) => buildings[v].type === 'city' || (!citiesOnly && buildings[v].type === 'settlement')),
+      .filter((v) => buildings[v].type === 'city' || buildings[v].type === 'settlement'),
   );
   const paths = [];
   for (const origin of towns) {
@@ -83,7 +83,7 @@ export function roadPoint(path, distance, buildings) {
   };
 }
 
-function moveConvoy(convoy, path, buildings, distance) {
+function moveConvoy(convoy, path, buildings, distance, stopped, cheer) {
   const end = path.length - 1;
   let horse;
   for (const member of convoy.members) {
@@ -102,14 +102,22 @@ function moveConvoy(convoy, path, buildings, distance) {
       const toward = -Math.atan2(horse.z - p.z, horse.x - p.x);
       const turn = Math.atan2(Math.sin(toward - p.yaw), Math.cos(toward - p.yaw));
       p.yaw += turn * 0.42;
-      member.pose(d, turn * 0.58);
+      member.pose(d, turn * 0.58, cheer);
     } else {
-      const step = (TAU * d) / (stride * size);
+      const dancing = cheer != null;
+      const beat = dancing ? cheer * 6.8 - offset * 5 : 0;
+      const step = dancing ? beat : (TAU * d) / (stride * size);
       const look = Math.sin(d * 8.1 + offset * 10);
-      member.pose(step, 1, side ? 0.13 + 0.11 * look : 0, {
-        time: d / roadSpeed,
-        look: (side ? 0.19 : 0.06) * look,
+      member.pose(step, dancing ? 0.36 : stopped ? 0 : 1, side && !dancing ? 0.13 + 0.11 * look : 0, {
+        time: dancing ? cheer : d / roadSpeed,
+        cheer,
+        rear: dancing ? (side ? 0.36 : 0.61) * Math.max(0, Math.sin(beat)) : 0,
+        look: dancing ? 0.32 * Math.sin(beat / 2) : (side ? 0.19 : 0.06) * look,
       });
+      if (dancing) {
+        p.yaw += 0.14 * Math.sin(beat);
+        p.y += 0.016 * Math.max(0, Math.sin(beat));
+      }
     }
     root.rotation.set(0, p.yaw, slope, 'YXZ');
     root.position.set(p.x + lateral * Math.sin(p.yaw), p.y, p.z + lateral * Math.cos(p.yaw));
@@ -120,7 +128,6 @@ function moveConvoy(convoy, path, buildings, distance) {
 
 export class Traders {
   constructor(scene) {
-    this.citiesOnly = false;
     this.group = new THREE.Group();
     this.mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -134,13 +141,16 @@ export class Traders {
   reset() {
     disposeGroup(this.group, new Set([this.mat]));
     this.key = null;
+    this.winner = null;
+    this.elapsed = 0;
     this.trips = [];
     this.routes = [];
   }
 
-  sync({ roads, buildings }) {
+  sync({ roads, buildings, winner, phase }) {
+    this.winner = phase === 'ended' ? winner : null;
+    this.roads = roads;
     const key =
-      (this.citiesOnly ? 'cities|' : 'towns|') +
       Object.keys(roads).join(',') +
       '|' +
       Object.entries(buildings)
@@ -149,7 +159,7 @@ export class Traders {
     if (key === this.key) return;
     this.key = key;
     this.buildings = buildings;
-    const routes = tradeRoutes(roads, buildings, this.citiesOnly);
+    const routes = tradeRoutes(roads, buildings);
     const valid = new Set(routes.map((path) => path.join(',')));
     this.trips = this.trips.filter((trip) => {
       if (valid.has(trip.key)) return true;
@@ -191,8 +201,18 @@ export class Traders {
   }
 
   update(dt) {
+    this.elapsed += dt;
     for (const trip of this.trips) {
-      trip.distance += dt * roadSpeed;
+      // A team stays together at a junction. Check actual occupied edges,
+      // since the same through route may cross several players' roads.
+      const friendly = (party, distance) => this.winner != null && party.members.some(({ offset }) => {
+        const i = Math.floor(distance - offset);
+        return i >= 0 && i < trip.length && this.roads[edgeBetween(trip.path[i], trip.path[i + 1])] === this.winner;
+      });
+      const wagon = friendly(trip.wagon, trip.distance);
+      const herd = friendly(trip.herd, trip.distance - trip.gap);
+      const stopped = wagon || herd;
+      if (!stopped) trip.distance += dt * roadSpeed;
       if (trip.distance > trip.length + trip.gap + 0.86) {
         // Rotate destinations at a fork. Reuse both rigs on the way back.
         const occupied = new Set(this.trips.filter((t) => t !== trip).flatMap((t) => t.route.edges));
@@ -208,8 +228,8 @@ export class Traders {
         } else trip.path = [...trip.path].reverse();
         trip.distance = 0;
       }
-      moveConvoy(trip.wagon, trip.path, this.buildings, trip.distance);
-      moveConvoy(trip.herd, trip.path, this.buildings, trip.distance - trip.gap);
+      moveConvoy(trip.wagon, trip.path, this.buildings, trip.distance, stopped, wagon ? this.elapsed : null);
+      moveConvoy(trip.herd, trip.path, this.buildings, trip.distance - trip.gap, stopped, herd ? this.elapsed : null);
     }
   }
 }

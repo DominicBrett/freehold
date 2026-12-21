@@ -140,6 +140,48 @@ test('an offline seat winning at the start of its turn does not earn a win on a 
   host.leave();
 });
 
+test('host and guest both moderate incoming text, including old names on a saved table', async () => {
+  const { host, join } = await table({ profile: { name: 'F.U.C.K', color: 'azure', avatar: 0 } });
+  assert.equal(host.profile.name, 'Settler');
+  const guest = await join('guest');
+  host.onRemoteProfile({ name: 'b1tch' }, 'guest');
+  assert.equal(guest.lobby.seats[1].profile.name, 'Settler 2');
+  const n = guest.chat.length;
+  host.sendChat('s h i t');
+  guest.sendChat('f*u*c*k');
+  host.onRemoteChat({ text: 'FUUUCK' }, 'guest');
+  assert.equal(host.chat.length, n);
+  host.net.chat[0]({ text: 'sh!t', seat: 0, name: 'Somebody' });
+  assert.equal(guest.chat.length, n);
+  host.net.chat[0]({ text: 'Hello', seat: 0, name: 'sh!t' });
+  assert.equal(guest.chat.at(-1).name, 'Settler');
+  host.start();
+  const save = host.save();
+  save.lobby.seats[0].profile.name = save.state.players[0].name = 'F.U.C.K';
+  const resumed = HostSession.restore(save);
+  assert.equal(resumed.state.players[0].name, 'Settler');
+  assert.equal(resumed.profile.name, 'Settler');
+  host.stopTimers();
+  resumed.stopTimers();
+});
+
+test('disabling chat stays local and keeps system notices and relay for other players', async () => {
+  const { host, join } = await table();
+  const sender = await join('sender'), viewer = await join('viewer');
+  host.chatDisabled = true;
+  sender.sendChat('Hello');
+  assert.ok(host.isMuted(host.chat.at(-1)));
+  assert.equal(viewer.chat.at(-1).text, 'Hello');
+  const n = host.chat.length;
+  host.sendChat('Blocked');
+  viewer.chatDisabled = true;
+  viewer.sendChat('Blocked');
+  assert.equal(host.chat.length, n);
+  host.notice('Reconnected.', 'rejoin');
+  assert.equal(viewer.isMuted(viewer.chat.at(-1)), false);
+  assert.equal(host.isMuted(host.chat.at(-1)), false);
+});
+
 test('mute follows the sender across lobby changes and stays local to the viewer', async () => {
   const { host, join } = await table();
   await join('leaver');
