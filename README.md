@@ -7,7 +7,7 @@
   &nbsp;
   <a href="https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Portable-1.5.0.exe"><img src="docs/images/button-portable.png" height="46" alt="Portable version"></a>
   &nbsp;
-  <a href="src/renderer/video/whats-new.mp4"><img src="docs/images/button-film.png" height="46" alt="Watch the film"></a>
+  <a href="https://github.com/DominicBrett/freehold/raw/main/src/renderer/video/whats-new.mp4"><img src="docs/images/button-film.png" height="46" alt="Download the film"></a>
 </p>
 
 <p align="center">
