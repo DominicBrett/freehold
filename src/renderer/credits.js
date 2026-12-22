@@ -23,6 +23,8 @@ export function credits() {
         <p><b>Kenney Vleugels</b><br>Casino Audio, Impact Sounds and RPG Audio</p>
         <p><b>Sam Gossner · Versilian Studios<br>Simon Dalzell · Ivy Audio</b><br>VS Chamber Orchestra Community Edition</p>
         <p><b>esh9419, subtyrant and indieground</b><br>Gentle Ocean Waves Mix (2018)</p>
+        <p><b>rubberduck, qubodup, Technopeasant, AntumDeluge, mikewest and Brandon Song</b><br>Water, leaves, animals and voices</p>
+        <p><b>avphillips · U.S. National Park Service</b><br>Gulls and geese, in the public domain</p>
         <h3>Art & technology</h3>
         <p>Island illustration, portraits, textures and emotes created with OpenAI image generation.</p>
         <small>Three.js · Electron · Trystero · Obscenity · esbuild</small>

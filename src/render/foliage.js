@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TAU, column, beam, canvasTexture, finish, model, makeRand, weather } from './geo.js';
 import { air } from './air.js';
-import { Grove, standing, GLOW, FIR_TREE, OAK, POPLAR } from './grove.js';
+import { Grove, standing, GLOW, FIR_TREE, OAK, POPLAR, BUSH } from './grove.js';
 
 // Four cutouts in a single atlas. Intensity represents the light reaching
 // individual leaves, while vertex colours describe the whole canopy.
@@ -227,7 +227,9 @@ export function vegetation(rand, time) {
       stem = loose;
     },
     bush(x, y, z, h, color) {
+      stem = grove.plant(BUSH, x, y - 0.012, z, h * 1.35, 1, color);
       crown(x, y - 0.012, z, h, new THREE.Color(color));
+      stem = loose;
     },
     tuft(x, y, z, h, light) {
       const tint = new THREE.Color(light ? '#c9b653' : '#8fa744').multiplyScalar(0.7 + rand() * 0.6);

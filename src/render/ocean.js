@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeRand, smooth } from './geo.js';
 import { air } from './air.js';
+import { RIPPLES } from './splash.js';
 
 // A periodic height field, its two derivatives, and a network of caustics.
 // Reuse the same mipmapped texture for several wave scales and directions.
@@ -56,7 +57,7 @@ function waveMap() {
   return map;
 }
 
-export function ocean(coast, time) {
+export function ocean(coast, time, ripples) {
   const plane = new THREE.PlaneGeometry(160, 160, 200, 200).rotateX(-Math.PI / 2);
   const radius = new THREE.DataTexture(
     Uint8Array.from(coast, (r) => Math.round((r * 255) / 8)),
@@ -76,6 +77,7 @@ export function ocean(coast, time) {
       uCoast: { value: radius },
       uMaelstrom: { value: new THREE.Vector4(0, 0, 0, 0) },
       uTime: time,
+      ripple: ripples.uniform,
       settled: air.snow, night: air.night, flash: air.flash, flashTint: air.flashTint,
     },
     vertexShader: /* glsl */ `
@@ -111,7 +113,7 @@ export function ocean(coast, time) {
       #include <fog_pars_fragment>
       uniform float uTime;
       uniform sampler2D uWaves, uCoast;
-      uniform vec4 uMaelstrom, flash[3];
+      uniform vec4 uMaelstrom, flash[3], ripple[${RIPPLES}];
       uniform vec3 flashTint[3];
       uniform float settled, night;
       varying vec3 sea;
@@ -127,6 +129,19 @@ export function ocean(coast, time) {
         vec4 chop = texture2D(uWaves, turn*p*vec2(.27,.44) - vec2(.018,.023)*t + swell.b*.051);
         vec4 fine = texture2D(uWaves, p*vec2(.52,.94) + vec2(.032,-.048)*t + chop.b*.036);
         vec2 tilt = slope + .28*(swell.rg-.5) + .32*((chop.rg-.5)*turn) + .21*(fine.rg-.5);
+        // Rings from a splash: a short train of waves behind a moving front.
+        float crests = 0., churn = 0.;
+        for (int i=0; i<${RIPPLES}; i++) {
+          if (ripple[i].w <= 0.) continue;
+          vec2 q = (p - ripple[i].xy) / ripple[i].w;
+          float r = length(q) + .012*(fine.b-.5), age = ripple[i].z, front = .03 + .3*age;
+          if (r > front + .05) continue;
+          float train = (1.-smoothstep(front-.03,front+.03,r)) * exp(-4.6*(front-r)) * exp(-1.35*age) * (1.-smoothstep(2.2,3.,age));
+          float ring = cos((r-front)*76.) * train;
+          tilt += .62 * ring * q / max(r,.02);
+          crests += max(0.,ring);
+          churn += (1.-smoothstep(.02,.1+.09*age,r)) * exp(-3.4*age);
+        }
         vec3 n = normalize(vec3(tilt.x,1.,tilt.y));
         vec3 eye = normalize(cameraPosition - sea);
         float shadow = getShadowMask();
@@ -154,6 +169,7 @@ export function ocean(coast, time) {
               * smoothstep(.45,.97,chop.b+.21*lace+.19*fine.a+.12*bubbles.a);
         foam *= .36 + .68*smoothstep(.22,.81,bubbles.b+.36*bubbles.a);
         foam += smoothstep(.84,.97,shimmer)*.42;
+        foam += .3*crests + .8*churn*smoothstep(.2,.75,bubbles.b+.3*bubbles.a);
         water = mix(water,vec3(.88,1.04,1.03),min(1.,foam));
         float ice = 0.;
         if (settled > 0.) {

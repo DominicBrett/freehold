@@ -153,7 +153,7 @@ function drover(mat) {
     root,
     stride,
     wear,
-    pose(step, gait, graze, { cheer }) {
+    pose(step, gait, graze, { cheer, wave }) {
       const hip = 0.075 - 0.0024 * Math.cos(2 * step);
       legs.forEach(({ thigh, shin }, i) => {
         const phase = step / TAU + i * 0.5;
@@ -179,7 +179,14 @@ function drover(mat) {
         right.rotation.z = 1.16 + 0.24 * Math.sin(beat);
         staff.rotation.z = -right.rotation.z + 0.27 * Math.cos(beat);
         torso.position.y += 0.012 * Math.max(0, Math.sin(beat));
-      } else arm.rotation.x = 0;
+        return;
+      }
+      arm.rotation.x = 0;
+      if (!wave) return;
+      // Turn to whoever called and lift the free hand, without missing a step.
+      torso.rotation.y += wave.turn * wave.lift;
+      arm.rotation.x = (0.24 * wave.swing - 0.5) * wave.lift;
+      arm.rotation.z += (2.8 - arm.rotation.z) * wave.lift;
     },
   };
 }
@@ -263,18 +270,23 @@ function wagon(mat) {
     bed,
     driver,
     wear,
-    pose(distance, steering, cheer) {
+    pose(distance, steering, cheer, wave) {
       for (const { wheels, radius } of axles) for (const w of wheels) w.rotation.z = -distance / radius;
       axles[1].axle.rotation.y = steering;
       bed.rotation.x = 0.014 * Math.sin(distance * 54);
       bed.position.y = 0.0013 * Math.sin(distance * 92);
       driver.rotation.z = -0.09 + 0.037 * Math.sin(distance * 34);
       driver.rotation.y = 0.57 * steering + 0.065 * Math.sin(distance * 8);
-      driver.rotation.x = arms[0].rotation.z = 0;
+      driver.rotation.x = arms[0].rotation.x = arms[0].rotation.z = 0;
       if (cheer != null) {
         driver.rotation.x = 0.18 * Math.sin(cheer * 6);
         driver.rotation.z = 0.16 + 0.11 * Math.cos(cheer * 6);
         arms[0].rotation.z = 1.85 + 0.41 * Math.sin(cheer * 9);
+      } else if (wave) {
+        // The reins stay in the other hand.
+        driver.rotation.y += wave.turn * wave.lift;
+        arms[0].rotation.x = (0.24 * wave.swing - 0.5) * wave.lift;
+        arms[0].rotation.z = 2.35 * wave.lift;
       }
     },
   };
@@ -339,14 +351,14 @@ function reins(root, mat, horse, wagon) {
 export function caravan(mat, cart) {
   const members = cart
     ? [
-        { ...quadruped('horse', mat, '#8c4228'), offset: 0, size: 0.94 },
-        { ...wagon(mat), offset: 0.256, hitch: true },
+        { ...quadruped('horse', mat, '#8c4228'), kind: 'horse', offset: 0, size: 0.94 },
+        { ...wagon(mat), kind: 'driver', offset: 0.256, hitch: true },
       ]
     : [
-        { ...quadruped('cattle', mat, '#83412b'), offset: 0, side: 0.013, size: 0.93 },
-        { ...quadruped('cattle', mat, '#45302b'), offset: 0.255, side: -0.016, size: 0.82 },
-        { ...quadruped('cattle', mat, '#bc703d'), offset: 0.492, side: 0.011, size: 0.89 },
-        { ...drover(mat), offset: 0.744, side: -0.018 },
+        { ...quadruped('cattle', mat, '#83412b'), kind: 'cattle', offset: 0, side: 0.013, size: 0.93 },
+        { ...quadruped('cattle', mat, '#45302b'), kind: 'cattle', offset: 0.255, side: -0.016, size: 0.82 },
+        { ...quadruped('cattle', mat, '#bc703d'), kind: 'cattle', offset: 0.492, side: 0.011, size: 0.89 },
+        { ...drover(mat), kind: 'drover', offset: 0.744, side: -0.018 },
       ];
   const root = new THREE.Group();
   root.add(...members.map((m) => m.root));

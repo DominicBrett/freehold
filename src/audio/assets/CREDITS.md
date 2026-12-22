@@ -72,3 +72,20 @@ The recordings were edited, pitched, layered, spatially mixed and encoded as ste
   [Sample library](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e).
 - esh9419, [Gentle Ocean Waves Mix (2018)](https://freesound.org/people/esh9419/sounds/417797/),
   including recordings by subtyrant and indieground. A filtered excerpt loops along the coast.
+
+### Around the island
+
+The sounds of things that players click. These are also CC0, apart from the gulls and geese,
+which are in the public domain. They were edited, pitched, levelled and encoded in the same way.
+
+- rubberduck, [40 CC0 water / splash / slime SFX](https://opengameart.org/content/40-cc0-water-splash-slime-sfx).
+- qubodup, [20 Rustles of dry leaves](https://opengameart.org/content/20-rustles-dry-leaves), for trees and bushes.
+- Technopeasant, [Baby Animals](https://opengameart.org/content/baby-animals-sounds-pack), for the sheep, cattle and horse.
+- AntumDeluge, [Sheep Baa](https://opengameart.org/content/sheep-baa), from a recording by mikewest.
+- Brandon Song, [Voice Clip Pack: Male Adventurer RPG](https://opengameart.org/content/voice-clip-pack-male-adventurer-rpg),
+  for the traders and the fisher.
+- avphillips, [Gull 1](https://commons.wikimedia.org/wiki/File:Gull_1.ogg) and
+  [Gull 2](https://commons.wikimedia.org/wiki/File:Gull_2.ogg), from PDSounds.
+- U.S. National Park Service, [Branta canadensis](https://commons.wikimedia.org/wiki/File:Branta_canadensis.ogg).
+  Its use here does not imply endorsement by the Park Service.
+- Hoofbeats and falling snow come from Kenney's Impact Sounds.

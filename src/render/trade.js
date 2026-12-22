@@ -3,6 +3,7 @@ import { GEO, edgeBetween } from '../game/board.js';
 import { TOP, TAU, smooth, disposeGroup } from './geo.js';
 import { caravan } from './caravan.js';
 import { animalHit, startled, FRIGHT } from './animals.js';
+import { GREETING, again, bearing, greeting, personHit } from './greeting.js';
 
 const roadSpeed = 0.153;
 // A convoy reserves its whole route. Longer through services would close most
@@ -121,7 +122,7 @@ function moveConvoy(convoy, path, buildings, distance, stopped, cheer) {
       const toward = -Math.atan2(horse.z - p.z, horse.x - p.x);
       const turn = Math.atan2(Math.sin(toward - p.yaw), Math.cos(toward - p.yaw));
       p.yaw += turn * 0.42;
-      member.pose(d, turn * 0.58, cheer);
+      member.pose(d, turn * 0.58, cheer, greeting(member.hail, p.yaw, member.toward));
     } else {
       const dancing = cheer != null;
       const beat = dancing ? cheer * 6.8 - offset * 5 : 0;
@@ -130,6 +131,7 @@ function moveConvoy(convoy, path, buildings, distance, stopped, cheer) {
       member.pose(step, dancing ? 0.36 : stopped ? 0 : 1, side && !dancing ? 0.13 + 0.11 * look : 0, {
         time: dancing ? cheer : d / roadSpeed,
         cheer,
+        wave: greeting(member.hail, p.yaw, member.toward),
         rear: dancing ? (side ? 0.36 : 0.61) * Math.max(0, Math.sin(beat)) : shock ? 0.62 * shock.tuck * force : 0,
         fold: shock ? 0.4 * shock.tuck * force : 0,
         look: dancing ? 0.32 * Math.sin(beat / 2) : (side ? 0.19 : 0.06) * look,
@@ -154,6 +156,8 @@ function moveConvoy(convoy, path, buildings, distance, stopped, cheer) {
   }
   convoy.adjust?.();
 }
+
+const seat = new THREE.Vector3();
 
 export class Traders {
   constructor(scene) {
@@ -271,21 +275,30 @@ export class Traders {
     });
   }
 
-  // The closest horse or cow under a ray.
+  // The closest horse, cow or person under a ray.
   pick(ray) {
     let hit = null;
     for (const trip of this.trips)
       for (const party of [trip.wagon, trip.herd])
         for (const member of party.members) {
-          if (!member.stride || !member.head || !member.root.visible) continue;
-          const depth = animalHit(ray, member.root, member.size, 0.118, 0.105);
-          if (depth < (hit?.depth ?? Infinity)) hit = { depth, member, party, trip };
+          const { root, head, driver, size, kind } = member;
+          if (!root.visible) continue;
+          const depth = head ? animalHit(ray, root, size, 0.118, 0.105)
+            : driver ? personHit(ray, driver.getWorldPosition(seat), 0.08) : personHit(ray, root.position, 0.17);
+          if (depth < (hit?.depth ?? Infinity)) hit = { depth, kind, member, party, trip };
         }
     return hit;
   }
 
-  startle({ member, party, trip }) {
-    if (member.fright != null && member.fright < 0.45) return;
+  // Returns false while the last fright or greeting is still fresh.
+  startle({ member, party, trip }, eye) {
+    if (!member.head) {
+      if (member.hail != null && member.hail < 0.35) return false;
+      member.hail = again(member.hail);
+      member.toward = bearing(member.root.position, eye);
+      return true;
+    }
+    if (member.fright != null && member.fright < 0.45) return false;
     Object.assign(member, { fright: 0, force: 1, landed: false });
     trip.hurry = 1.6;
     // The alarm runs down the line. A cart jolts on its shafts.
@@ -294,12 +307,14 @@ export class Traders {
       const gap = Math.abs(other.offset - member.offset);
       Object.assign(other, { fright: -0.06 - gap * 0.5, force: other.hitch ? 1 : 0.55 - gap * 0.4, landed: false });
     }
+    return true;
   }
 
   update(dt) {
     this.elapsed += dt;
     for (const { wagon, herd } of this.trips)
       for (const member of [...wagon.members, ...herd.members]) {
+        if (member.hail != null && (member.hail += dt) >= GREETING) member.hail = null;
         if (member.fright == null) continue;
         member.fright += dt;
         if (!member.landed && member.fright > 0.435) {

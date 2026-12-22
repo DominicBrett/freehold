@@ -90,7 +90,7 @@ In an online lobby, the host can add a bot and choose its level beside its name.
 - Turn on **Settings → Improved visibility** for large symbols at a distance: gold crowns for cities, brass houses for settlements and a red hood for the Robber. It is off by default. Only the occupied tile stops producing. Buildings on its corners can still collect from their other tiles.
 - Press **H** or select the eye button for a scenic view without the HUD or tile labels. Press **H** again or **Esc** to return. The HUD also returns when your turn begins.
 - Click one of your resources in the bottom left to see what the bank gives for it, then click a resource to trade at once. The menu stays open for repeat trades.
-- Click a tree to make it sway, or an animal to make it jump. Snowy trees drop their snow and slowly gather more.
+- Click around the island while you wait. Trees and bushes shake, animals jump, gulls and geese swerve away, the traders and the fisher wave back, and the sea splashes. Snowy branches drop their snow and slowly gather more. Everything answers with a sound that only you hear.
 - Hover over a marked settlement site to preview the neighboring resources, production numbers and harbor rate.
 - **High** graphics use soft shadows. On compatible GPUs they also add contact shadows, a glow around bright light, and distance haze. When you zoom in, the distant background softens. **Settings → Performance** skips those effects and limits the resolution on high-density screens.
 
@@ -122,6 +122,7 @@ npx --no-install electron tests/progress-ui.cjs  # tutorial, stats and match his
 npx --no-install electron tests/recovery-ui.cjs  # three profiles, local signalling and real WebRTC
 npx --no-install electron tests/audio-ui.cjs  # check local playback after building
 npx --no-install electron tests/updates-ui.cjs  # update popup, notice and online lock
+npx --no-install electron tests/scenery-ui.cjs  # click everything on the island that reacts
 npm start         # build the renderer and launch Electron
 npm run dist      # build release/FREEHOLD-Setup-*.exe and FREEHOLD-Portable-*.exe
 ```

@@ -7,7 +7,7 @@ import { TAU, makeRand, smooth } from './geo.js';
 // its neighbours stand still and nothing has to be re-uploaded but a texel.
 //   lean x, lean z, settled snow, squash
 const WIDTH = 64;
-export const FIR_TREE = 0, OAK = 1, POPLAR = 2;
+export const FIR_TREE = 0, OAK = 1, POPLAR = 2, BUSH = 3;
 
 export const standing = /* glsl */ `
   attribute vec4 stem;
@@ -33,6 +33,7 @@ export const GLOW = 'vec3(1., .61, .27)';
 function canopy({ type, h, wide }, y) {
   const f = y / h;
   if (type === FIR_TREE) return wide * h * Math.max(0, 0.365 - 0.35 * (f - 0.112));
+  if (type === BUSH) return h * 0.82 * Math.sqrt(Math.max(0, 1 - f * f));
   if (type === POPLAR) return h * 0.135 * Math.sqrt(Math.max(0, 1 - ((f - 0.62) / 0.48) ** 2));
   return h * 0.435 * Math.sqrt(Math.max(0, 1 - ((f - 0.68) / 0.45) ** 2));
 }
@@ -42,9 +43,9 @@ export class Grove {
     this.trees = [];
   }
 
-  plant(type, x, y, z, h, wide = 1) {
+  plant(type, x, y, z, h, wide = 1, color = null) {
     const id = this.trees.length;
-    this.trees.push({ id, type, x, y, z, h, wide, boughs: [], lx: 0, lz: 0, vx: 0, vz: 0, puff: 0, vp: 0, snow: 0, bare: 0, awake: false });
+    this.trees.push({ id, type, x, y, z, h, wide, color, boughs: [], lx: 0, lz: 0, vx: 0, vz: 0, puff: 0, vp: 0, snow: 0, bare: 0, awake: false });
     return [x, y, z, id];
   }
 
@@ -99,11 +100,14 @@ export class Grove {
     const shed = [];
     for (const other of this.trees) {
       const gap = Math.hypot(other.x - tree.x, other.z - tree.z);
-      const force = other === tree ? 1 : 0.42 * (1 - smooth(0.05, 0.36, gap));
+      // A bush only has the reach to disturb the rest of its hedge.
+      const force = other === tree ? 1
+        : tree.type !== BUSH ? 0.42 * (1 - smooth(0.05, 0.36, gap))
+          : (other.type === BUSH ? 0.4 : 0.07) * (1 - smooth(0.03, 0.17, gap));
       if (force <= 0.02) continue;
       const jitter = other === tree ? 0 : other.seed % 7 - 3;
       const c = Math.cos(jitter * 0.21), s = Math.sin(jitter * 0.21);
-      const kick = (force * 4.7) / Math.sqrt(other.h / 0.36);
+      const kick = (force * (other.type === BUSH ? 3.3 : 4.7)) / Math.sqrt(other.h / 0.36);
       other.vx += (dx * c - dz * s) * kick;
       other.vz += (dx * s + dz * c) * kick;
       other.vp -= force * 3.1;
@@ -156,6 +160,8 @@ export class Grove {
   string() {
     const rand = makeRand(4711);
     for (const tree of this.trees) {
+      tree.lamps = [];
+      if (tree.type === BUSH) continue;
       const fir = tree.type === FIR_TREE;
       const gap = Math.max(0.025, tree.h * (fir ? 0.088 : 0.125));
       const spots = [];
@@ -173,7 +179,6 @@ export class Grove {
         }
       }
       spots.sort((p, q) => p[3] - q[3]);
-      tree.lamps = [];
       for (const [x, y, z] of spots) {
         if (tree.lamps.every(l => (l.x - x) ** 2 + (l.y - y) ** 2 + (l.z - z) ** 2 > gap * gap)) tree.lamps.push({ x, y, z, beat: rand() });
       }

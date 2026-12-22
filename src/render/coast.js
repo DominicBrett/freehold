@@ -64,6 +64,15 @@ export function coastRadius(theta) {
   return a + (b - a) * (f - i);
 }
 
+// Where a ray meets open water, or null if it comes down on the island or
+// never comes down at all. The beach goes under a little inside its outline.
+export function seaPoint({ origin, direction }) {
+  if (direction.y > -0.02) return null;
+  const depth = -origin.y / direction.y;
+  const x = origin.x + direction.x * depth, z = origin.z + direction.z * depth;
+  return Math.hypot(x, z) > coastRadius(Math.atan2(z, x)) - 0.11 ? { x, z, depth } : null;
+}
+
 export function beachHeight(x, z, rim, rough) {
   let clearance = 0.2;
   for (const site of sites) {

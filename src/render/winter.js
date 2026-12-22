@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { air, gust, WIND } from './air.js';
 import { TAU, makeRand, smooth } from './geo.js';
+import { BUSH } from './grove.js';
 
 const flakes = 6400;
 
@@ -135,6 +136,10 @@ export class Flurry {
             float r = length(q) * (1. + .16 * sin(atan(q.y, q.x) * 5. + look.y * 3.));
             shape = 1. - smoothstep(.72, .95, r);
             hue *= .72 + .38 * smoothstep(.8, -.6, gl_PointCoord.y * 2. - 1. + .5 * q.x);
+          } else if (look.x > 2.5) {    // drop: a clear bead, bright on top
+            float r = length(q);
+            shape = 1. - smoothstep(.55, 1., r);
+            hue *= .78 + .5 * smoothstep(.75, 0., length(q - vec2(-.2, -.3)));
           } else {                      // leaf: a tumbling pointed oval
             q.y *= 1.5 + 1.9 * abs(sin(look.y * 1.7));
             shape = 1. - smoothstep(.75, .92, length(vec2(q.x, q.y * (1.15 + .5 * q.x))));
@@ -162,8 +167,8 @@ export class Flurry {
 
   // The load slides off the boughs in lumps, dragging a curtain of powder.
   snow({ x, y, z, h, type }, amount, ground, dx, dz) {
-    const wide = h * (type === 0 ? 0.3 : 0.4);
-    const n = Math.round((90 + 330 * h) * amount);
+    const wide = h * (type === 0 ? 0.3 : type === BUSH ? 0.6 : 0.4);
+    const n = Math.round((type === BUSH ? 45 : 90 + 330 * h) * amount);
     for (let i = 0; i < n; i++) {
       const f = Math.random() ** 0.8, a = Math.random() * TAU;
       const r = wide * (type === 0 ? 1.04 - 0.84 * f : 0.95 * Math.sqrt(Math.random())) * (0.6 + 0.4 * Math.random());
@@ -180,8 +185,9 @@ export class Flurry {
       });
     }
     // The heap lands and blows outwards around the trunk.
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * TAU + Math.random() * 0.2;
+    const heap = type === BUSH ? 9 : 26;
+    for (let i = 0; i < heap; i++) {
+      const a = (i / heap) * TAU + Math.random() * 0.2;
       this.add({
         x: x + Math.cos(a) * wide * 0.6, y: y + 0.03, z: z + Math.sin(a) * wide * 0.6, wait: 0.34 + Math.random() * 0.16,
         vx: Math.cos(a) * 0.34, vy: 0.09 + 0.09 * Math.random(), vz: Math.sin(a) * 0.34, drag: 2.6, gravity: 0.05,
@@ -190,9 +196,9 @@ export class Flurry {
     }
   }
 
-  leaves({ x, y, z, h, type, seed }, ground, dx, dz) {
-    const colour = new THREE.Color(type === 0 ? '#4f8552' : ['#9cb043', '#cf9134', '#b7a83b'][seed % 3]);
-    const n = type === 0 ? 11 : 20;
+  leaves({ x, y, z, h, type, seed, color }, ground, dx, dz) {
+    const colour = new THREE.Color(color ? color : type === 0 ? '#4f8552' : ['#9cb043', '#cf9134', '#b7a83b'][seed % 3]);
+    const n = type === BUSH ? 9 : type === 0 ? 11 : 20;
     for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU, r = h * 0.27 * Math.random(), k = 0.75 + Math.random() * 0.6;
       const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
@@ -201,6 +207,18 @@ export class Flurry {
         vx: Math.cos(a) * 0.32 + dx * 0.3, vy: 0.12 + 0.36 * Math.random(), vz: Math.sin(a) * 0.32 + dz * 0.3,
         gravity: 0.62, drag: 2.5, sway: 0.16, floor: ground(px, pz) + 0.004, rest: 1.2,
         size: 0.019 + 0.013 * Math.random(), life: 3.1, shape: 2, r: colour.r * k, g: colour.g * k, b: colour.b * k,
+      });
+    }
+  }
+
+  // A few feathers rock down after a startled bird.
+  feathers({ x, y, z }, kind, ground) {
+    for (let i = 0; i < 3; i++) {
+      const [r, g, b] = kind === 'gull' ? [0.95, 0.95, 0.92] : i ? [0.6, 0.5, 0.38] : [0.86, 0.8, 0.68];
+      this.add({
+        x, y, z, wait: i * 0.05, vx: (Math.random() - 0.5) * 0.4, vy: 0.1 * Math.random(), vz: (Math.random() - 0.5) * 0.4,
+        gravity: 0.34, drag: 2.9, sway: 0.24, turn: (Math.random() - 0.5) * 4, floor: ground(x, z) + 0.01, rest: 0.8,
+        size: 0.022 + 0.012 * Math.random(), life: 4.5, shape: 2, r, g, b,
       });
     }
   }

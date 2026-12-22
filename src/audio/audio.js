@@ -12,12 +12,29 @@ function loadSettings() {
 }
 
 // Repeated gestures have multiple takes. Keep the pitched cues at concert pitch.
-const TAKES = { click: 3, dice: 3, road: 2, card: 2 };
+const TAKES = {
+  click: 3, dice: 3, road: 2, card: 2,
+  rustle: 2, brush: 2, splash: 3, sheep: 2, cow: 2, gull: 3, goose: 2, hail: 2,
+};
 const CUES = [
   ...Object.keys(TAKES), 'settlement', 'city', 'produce', 'offer', 'trade', 'reject',
   'reveal', 'seven', 'robber', 'steal', 'turn', 'emote', 'chat', 'error', 'join',
-  'award', 'win', 'defeat',
+  'award', 'win', 'defeat', 'snowfall', 'horse', 'hooves',
 ];
+export const EFFECTS = Object.fromEntries(CUES.map(cue =>
+  [cue, TAKES[cue] ? Array.from({ length: TAKES[cue] }, (_, n) => cue + (n + 1)) : [cue]]));
+
+// What the island sounds like when it is clicked, for the player who clicked
+// and nobody else. A voice breaks off when its owner speaks again.
+const voice = (cue, rate = 1, volume = 1) => ({ cue, rate, volume, voice: true });
+const hooves = volume => ({ cue: 'hooves', volume });
+export const NUDGES = {
+  tree: [{ cue: 'rustle' }], bush: [{ cue: 'brush' }], snow: [{ cue: 'snowfall' }], water: [{ cue: 'splash' }],
+  sheep: [voice('sheep'), hooves(0.5)], lamb: [voice('sheep', 1.38, 0.8), hooves(0.3)],
+  cattle: [voice('cow'), hooves(1)], horse: [voice('horse'), hooves(0.8)],
+  gull: [voice('gull')], goose: [voice('goose')],
+  driver: [voice('hail', 1.06)], drover: [voice('hail', 0.96)], fisher: [voice('hail', 0.88)],
+};
 
 // Music gain and hold time in seconds, independent of the user's volume controls.
 const DUCK = {
@@ -30,6 +47,7 @@ class AudioEngine {
     this.settings = loadSettings();
     this.ctx = null;
     this.effects = new Map();
+    this.voices = new Map();
     this.lastTake = {};
     this.duckUntil = 0;
   }
@@ -59,11 +77,7 @@ class AudioEngine {
     this.soundtrack = new Soundtrack(ctx, this.duck, () => this.onTrackChange?.(), this.festive);
 
     // Only the short effects are decoded up front, so a roll or placement starts immediately.
-    for (const name of CUES) {
-      const count = TAKES[name] || 1;
-      const takes = Array.from({ length: count }, (_, n) => this.loadEffect(count === 1 ? name : name + (n + 1)));
-      this.effects.set(name, takes);
-    }
+    for (const [name, files] of Object.entries(EFFECTS)) this.effects.set(name, files.map(file => this.loadEffect(file)));
     return true;
   }
 
@@ -171,18 +185,9 @@ class AudioEngine {
     };
   }
 
-  // Leaves brushing past each other, a load of snow landing, or hooves.
+  // Something on the island was clicked.
   nudge(kind) {
-    const layer = this.synth();
-    if (!layer) return;
-    if (kind === 'tree' || kind === 'snow') {
-      for (const [delay, volume] of [[0, 0.15], [0.13, 0.1], [0.29, 0.06]])
-        layer(delay, 0.24, 3300 + Math.random() * 900, 1500, volume, 0.035, 'bandpass');
-      if (kind === 'snow') layer(0.24, 0.6, 520, 110, 0.5, 0.05, 'lowpass');
-      return;
-    }
-    const weight = kind === 'cattle' ? 1 : 0.6;
-    for (const delay of [0.02, 0.44, 0.49]) layer(delay, 0.15, 260, 70, 0.75 * weight, 0.004, 'lowpass');
+    for (const { cue, voice, ...how } of NUDGES[kind]) this.play(cue, 0, { ...how, speaker: voice && kind });
   }
 
   // Layer a falling low rumble with filtered surf. Short, uneven impulses
@@ -199,7 +204,7 @@ class AudioEngine {
     }
   }
 
-  async play(name, delay = 0) {
+  async play(name, delay = 0, { rate = 1, volume = 1, speaker } = {}) {
     if (!this.settings.sfxOn || !this.settings.sfx || !this.ensure()) return;
     const takes = this.effects.get(name);
     if (!takes) return;
@@ -215,9 +220,17 @@ class AudioEngine {
     const t = this.ctx.currentTime + delay;
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
-    if (takes.length > 1) source.playbackRate.value = 0.974 + Math.random() * 0.052;
-    source.connect(this.sfxBus);
+    source.playbackRate.value = rate * (takes.length > 1 ? 0.974 + Math.random() * 0.052 : 1);
+    const level = this.ctx.createGain();
+    level.gain.value = volume;
+    source.connect(level).connect(this.sfxBus);
     source.start(t);
+    if (speaker) {
+      const last = this.voices.get(speaker);
+      last?.level.gain.setTargetAtTime(0, t, 0.025);
+      last?.source.stop(t + 0.15);
+      this.voices.set(speaker, { source, level });
+    }
 
     if (DUCK[name]) {
       const [gain, hold] = DUCK[name];

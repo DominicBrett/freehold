@@ -3,6 +3,7 @@ import { GEO } from '../game/board.js';
 import { TAU, beam, box, column, finish, makeRand, model, paint, round, smooth } from './geo.js';
 import { harborOwner } from './harbor.js';
 import { santaHat } from './jumpers.js';
+import { GREETING, again, bearing, greeting, personHit } from './greeting.js';
 
 const coat = '#d8a02c', trousers = '#2f4356', boot = '#3a2a22', skin = '#cf9366', straw = '#e3c078', oak = '#6b4429';
 const { lerp } = THREE.MathUtils;
@@ -161,6 +162,19 @@ export class Angler {
     this.rig.festive.visible = on;
   }
 
+  pick(ray) {
+    const depth = personHit(ray, this.at, lerp(0.18, 0.12, this.sit), 0.055);
+    return depth < Infinity ? { depth, kind: 'fisher' } : null;
+  }
+
+  // Look round and wave. Returns false while the last greeting is still fresh.
+  greet(eye) {
+    if (this.hail != null && this.hail < 0.35) return false;
+    this.hail = again(this.hail);
+    this.toward = bearing(this.at, eye);
+    return true;
+  }
+
   // Owned harbours put him on the walkway, unclaimed ones at the end of the pier.
   place(buildings, instant) {
     const claimed = harborOwner(this.port.edge, buildings) != null;
@@ -228,12 +242,18 @@ export class Angler {
     }
     root.position.set(this.at.x, this.at.y, this.at.z);
     root.rotation.y = this.at.yaw;
+    if (this.hail != null && (this.hail += dt) >= GREETING) this.hail = null;
+    const wave = greeting(this.hail, this.at.yaw, this.toward), notice = wave?.lift ?? 0;
     const bob = Math.abs(Math.sin(step)) * 0.0035 * gait;
     // Sitting drops the hips onto the stool with both boots over the edge.
     body.position.set(sit * -0.012, lerp(0.0745, 0.0165, sit) + bob, 0);
     body.rotation.z = lerp(-0.05, -0.1, sit) + 0.2 * haul - 0.05 * pull + 0.012 * Math.sin(t * 1.7);
-    body.rotation.y = 0.05 * Math.sin(t * 0.43) * (1 - gait);
+    body.rotation.y = 0.05 * Math.sin(t * 0.43) * (1 - gait) + (wave ? 0.3 * wave.turn * notice * (1 - gait) : 0);
     head.rotation.set(0, (0.34 * Math.sin(t * 0.31) + 0.14 * Math.sin(t * 0.83)) * (1 - gait) * (1 - pull), -0.1 * (1 - gait) + 0.045 * Math.sin(t * 1.1) - 0.13 * pull + 0.3 * haul);
+    if (wave) {
+      head.rotation.y = lerp(head.rotation.y, 0.7 * wave.turn, notice);
+      head.rotation.z += 0.16 * notice;
+    }
     legs.forEach(({ upper, lower }, i) => {
       const swing = Math.sin(step + i * Math.PI) * gait;
       const dangle = 0.09 * Math.sin(t * 1.3 + i * 1.9) * sit;
@@ -249,6 +269,13 @@ export class Angler {
     const carrying = gait > 0 || (this.move && cast < 0.3);
     arms[0].upper.rotation.set(carrying ? 0.12 : 0.34, 0, carrying ? 0.05 + 0.14 * Math.sin(step) : 0.72 + 0.35 * haul);
     arms[0].lower.rotation.set(0, carrying ? 0 : -0.2, carrying ? 0.12 : 1.1 + 0.16 * haul * Math.sin(t * 17));
+    // Wave with the left hand, unless it holds the bucket or works the reel.
+    if (wave && !carrying && this.bite == null) {
+      const { upper, lower } = arms[0];
+      upper.rotation.x = lerp(upper.rotation.x, -0.55, notice);
+      upper.rotation.z = lerp(upper.rotation.z, 2.8, notice);
+      lower.rotation.set(lerp(-0.2, 0.2 + 0.4 * wave.swing, notice), 0, lerp(lower.rotation.z, 0.15, notice));
+    }
     rod.position.set(0.045, 0.043, 0.0175);
     rod.rotation.z = raise;
     tip.rotation.z = -(0.1 + 0.34 * pull * (1 - haul) + 0.24 * haul + 0.05 * Math.sin(t * 2.1)) * cast;

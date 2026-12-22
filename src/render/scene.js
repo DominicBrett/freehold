@@ -17,12 +17,14 @@ import { town, pier, mill, furnace, CITY_FLAG } from './pieces.js';
 import { highway, junction, armsAt, roadPreview } from './roads.js';
 import { CROWN, flag, flagCloth, flagMaterial } from './flag.js';
 import { air, WIND } from './air.js';
+import { BUSH } from './grove.js';
 import { Wildlife } from './life.js';
 import { Fireworks } from './fireworks.js';
 import { Traders } from './trade.js';
 import { seaTraffic } from './sea.js';
 import { terminal, harborOwner } from './harbor.js';
-import { COAST, coastRadius } from './coast.js';
+import { COAST, coastRadius, seaPoint } from './coast.js';
+import { Ripples, splash } from './splash.js';
 
 export { coastRadius };
 
@@ -296,7 +298,8 @@ export class BoardView {
     this.setupLights();
     this.season = { on: false, falling: 0, mood: 0, dusk: 0 };
     this.time = air.time;
-    this.ocean = ocean(COAST, this.time);
+    this.ripples = new Ripples();
+    this.ocean = ocean(COAST, this.time, this.ripples);
     this.scene.add(this.ocean);
     this.groundMap = new THREE.TextureLoader().load('art/ground.png');
     this.groundMap.colorSpace = THREE.SRGBColorSpace;
@@ -490,7 +493,8 @@ export class BoardView {
     this.ports.sort((a, b) => a.angle - b.angle);
     this.tumbleweed = tumbleweed(this.boardGroup, board, surfaces, this.wildlife.mat,
       (x, y, z) => this.flurry.puff(x, y, z, [0.78, 0.62, 0.42], 5, 0.034));
-    this.boardGroup.add(D.model(statics, mat));
+    this.solids = D.model(statics, mat);
+    this.boardGroup.add(this.solids);
     this.robber.visible = true;
     // a fresh board always starts with the Robber on the Dunes
     this.robberHex = null;
@@ -890,8 +894,10 @@ export class BoardView {
     this.poke(e);
   }
 
-  // Prod whatever is under the pointer: shake a tree, startle an animal.
+  // Prod whatever is under the pointer: shake a tree or bush, startle an animal
+  // or a bird, greet someone, or splash the sea. Only this player sees it.
   poke(e) {
+    if (!this.running) return null; // The title screen lies over an idle board.
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
@@ -899,23 +905,49 @@ export class BoardView {
     // Shove things away from the viewer and slightly to one side.
     const push = new THREE.Vector2(ray.direction.x, ray.direction.z).normalize()
       .rotateAround(new THREE.Vector2(), (Math.random() - 0.5) * 1.3);
-    const sheep = this.wildlife.pick(ray), beast = this.traders.pick(ray);
-    const animal = (sheep?.depth ?? Infinity) <= (beast?.depth ?? Infinity) ? sheep : beast;
-    const limit = this.groundDepth(ray) + 0.12;
-    const tree = this.grove.pick(ray, Math.min(limit, (animal?.depth ?? Infinity) - 0.03));
+    const { birds } = this.traffic, eye = this.camera.position;
+    const floor = (x, z) => this.heightAt(x, z);
+    const ground = this.groundDepth(ray), limit = ground + 0.12;
+    let creature = null, react;
+    for (const [hit, reaction] of [
+      [this.wildlife.pick(ray), hit => this.wildlife.startle(hit, -push.x, -push.y)],
+      [this.traders.pick(ray), hit => this.traders.startle(hit, eye)],
+      [this.angler.pick(ray), () => this.angler.greet(eye)],
+      [birds.pick(ray), hit => {
+        if (!birds.startle(hit)) return false;
+        this.flurry.feathers(hit.bird.bird.position, hit.kind, floor);
+        return true;
+      }],
+    ]) if (hit && hit.depth <= Math.min(limit, creature?.depth ?? Infinity)) { creature = hit; react = reaction; }
+    const tree = this.grove.pick(ray, Math.min(limit, (creature?.depth ?? Infinity) - 0.03));
     if (tree) {
       const shed = this.grove.shake(tree, push.x, push.y);
-      const floor = (x, z) => this.heightAt(x, z);
       if (shed.length) for (const { tree: bare, amount } of shed) this.flurry.snow(bare, amount, floor, push.x, push.y);
       else this.flurry.leaves(tree, floor, push.x, push.y);
-      this.onPoke?.(shed.length ? 'snow' : 'tree');
+      this.onPoke?.(shed.length ? 'snow' : tree.type === BUSH ? 'bush' : 'tree');
       return tree;
     }
-    if (!animal || animal.depth > limit) return null;
-    if (animal === sheep) this.wildlife.startle(sheep, -push.x, -push.y);
-    else this.traders.startle(beast);
-    this.onPoke?.(animal === sheep ? 'sheep' : 'cattle');
-    return animal;
+    if (creature) {
+      if (react(creature)) this.onPoke?.(creature.kind);
+      return creature;
+    }
+    const sea = seaPoint(ray);
+    if (!sea || ground < sea.depth - 0.1 || this.screened(sea.depth)) return null;
+    // Throw a little higher far from the camera, where drops are hard to see.
+    const size = THREE.MathUtils.clamp(sea.depth / 10, 0.7, 2.6);
+    this.ripples.add(sea.x, sea.z, size);
+    splash(this.flurry, sea.x, sea.z, size);
+    this.onPoke?.('water');
+    return sea;
+  }
+
+  // Whether a ship, a pier or a building stands in front of the water.
+  screened(depth) {
+    this.raycaster.far = depth;
+    const hits = this.raycaster.intersectObjects(
+      [...this.traffic.hulls(), this.solids, this.piecesGroup], true);
+    this.raycaster.far = Infinity;
+    return hits.length > 0;
   }
 
   heightAt(x, z) {
@@ -1229,6 +1261,7 @@ export class BoardView {
     this.fireworks.update(elapsed); // Stay in sync with the results timer on slower GPUs.
     this.robber.userData.breathe(dt);
     this.climate(t, dt);
+    this.ripples.update(dt);
     this.angler.update(t, dt);
     this.tumbleweed.update(t, dt, this.robberHex);
     for (const update of this.animated) update(t, dt);

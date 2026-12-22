@@ -130,14 +130,15 @@ export class Wildlife {
       for (const a of flock) {
         if (!a.root.visible || a.fallen || a.grow > 0.3 || a === this.hunt?.prey) continue;
         const depth = animalHit(ray, a.root, a.scale);
-        if (depth < (hit?.depth ?? Infinity)) hit = { depth, animal: a, flock };
+        if (depth < (hit?.depth ?? Infinity)) hit = { depth, kind: a.young ? 'lamb' : 'sheep', animal: a, flock };
       }
     return hit;
   }
 
-  // Spring straight up, then bolt away from whatever caused it.
+  // Spring straight up, then bolt away from whatever caused it. Returns false
+  // for an animal that is still in the air from the last time.
   startle({ animal: a, flock }, dx, dz) {
-    if (a.fright != null && a.fright < 0.45) return;
+    if (a.fright != null && a.fright < 0.45) return false;
     a.fright = 0;
     a.landed = false;
     a.panic = 1.5;
@@ -149,6 +150,7 @@ export class Wildlife {
       const gap = Math.hypot(a.x - b.x, a.z - b.z);
       if (gap < 0.3) Object.assign(b, { fright: -0.09 - gap * 0.7, mild: true, landed: false, swerve: a.swerve });
     }
+    return true;
   }
 
   // Runs in place of the ordinary walk while the hooves are off the ground.

@@ -113,5 +113,8 @@ export function seaTraffic(scene, atlas, camera, vortex = new THREE.Vector4(), s
       b.root.visible = true;
     }
   };
+  // For the pointer: birds to startle, and hulls that hide the water behind.
+  update.birds = fly;
+  update.hulls = () => boats.filter(b => b.root.visible).map(b => b.boat);
   return update;
 }
