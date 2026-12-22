@@ -1,44 +1,144 @@
-# FREEHOLD
+<p align="center">
+  <a href="https://github.com/DominicBrett/freehold/releases/latest"><img src="docs/images/hero.jpg" alt="FREEHOLD. Settle the island. Trade with rivals. First to 10 points wins."></a>
+</p>
 
-An original peer-to-peer hex-island trading and building game for Windows. You settle a randomized island and trade with rivals, racing to be the first to reach 10 victory points.
+<p align="center">
+  <a href="https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Setup-1.5.0.exe"><img src="docs/images/button-download.png" height="46" alt="Download for Windows"></a>
+  &nbsp;
+  <a href="https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Portable-1.5.0.exe"><img src="docs/images/button-portable.png" height="46" alt="Portable version"></a>
+  &nbsp;
+  <a href="src/renderer/video/whats-new.mp4"><img src="docs/images/button-film.png" height="46" alt="Watch the film"></a>
+</p>
 
-[![Watch what’s new](src/renderer/video/whats-new.jpg)](src/renderer/video/whats-new.mp4)
+<p align="center">
+  A hex-island trading and building game for Windows.<br>
+  Play online with friends or offline against bots. No accounts and no server to run.
+</p>
 
-**[▶ Watch what’s new](src/renderer/video/whats-new.mp4)** or select **What’s new** on the title screen.
+![A game in progress, with the island, the players, your resources and the build menu](docs/images/game.jpg)
 
-## Download and play (Windows)
+## An island that answers back
 
-**[⬇ Download FREEHOLD for Windows](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Setup-1.4.0.exe)**
+Click around the island while you wait for your turn. Trees shake, sheep and cattle jump, travelers wave, birds scatter and the sea splashes. Every reaction has a sound that only you hear.
 
-You don't need anything else installed. Steps:
+<p align="center"><img src="docs/images/island.webp" alt="Clicking the sea, the cattle, a wagon driver, the fisher and a snowy forest"></p>
 
-1. Click the download link above. Your browser saves `FREEHOLD-Setup-1.4.0.exe`, usually to your **Downloads** folder.
-2. Open the file by double-clicking it.
-3. Windows may show a blue box saying **"Windows protected your PC"**. This happens because the game is new and not signed by a large company. Click **More info**, then **Run anyway**.
-4. Follow the installer. Click **Next** and then **Install**. The game starts when the installer finishes.
-5. To play again later, double-click **FREEHOLD** on your Desktop, or type `FREEHOLD` into the Windows search bar.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/sky.jpg" alt="The island beneath a cloudy sky"><br><b>A living sea and sky.</b> Clouds drift to a real horizon while merchants, patrols, dolphins and whales pass by.</td>
+    <td width="50%"><img src="docs/images/wheat.jpg" alt="Wind crossing a wheat field"><br><b>Weather you can see.</b> Gusts roll through the wheat and sway the pines.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/shore.jpg" alt="A pier above clear water"><br><b>Working harbors.</b> Build beside a harbor and ships come in to trade at its crane.</td>
+    <td><img src="docs/images/roll.jpg" alt="Two fields glowing after a roll of 8"><br><b>Easy to read.</b> Rolled fields light up, and markers stay clear at any zoom.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/christmas.jpg" alt="The island covered in snow"><br><b>Christmas on the island.</b> Turn it on in Settings for snow, fairy lights and orchestral carols.</td>
+    <td><img src="docs/images/victory.jpg" alt="Fireworks above the island at night"><br><b>A proper victory.</b> Night falls and fireworks rise from the winner’s towns.</td>
+  </tr>
+</table>
 
-**Prefer not to install anything?** Download the
-[portable version](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Portable-1.4.0.exe)
-instead. It's a single file that runs when you double-click it. The first start takes a few seconds.
+## Get the game
 
-All versions are on the [Releases page](https://github.com/DominicBrett/freehold/releases).
+You need Windows 10 or 11 (64-bit). Nothing else has to be installed.
 
-### Updates
+1. [Download the installer](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Setup-1.5.0.exe) and open it.
+2. If Windows says **“Windows protected your PC”**, choose **More info**, then **Run anyway**. The game isn’t signed with a paid certificate, so Windows doesn’t recognize it.
+3. Follow the installer. The game starts when it finishes.
 
-FREEHOLD checks GitHub for a new release on the title screen and before you play online. Choose **Update now** to download and install it in the game. If you choose **Not now**, a notice stays in the bottom left until you update, and the popup returns when a newer version is out.
+**Prefer not to install anything?** The [portable version](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Portable-1.5.0.exe) is a single file that runs when you open it. Older versions are on the [Releases page](https://github.com/DominicBrett/freehold/releases).
 
-Online play needs the latest version and a working connection to GitHub. Bots, the tutorial and everything else work without either. A game in progress is never interrupted, and you can always rejoin a live one. The portable edition opens the new download in your browser. Version 1.3.0 and earlier can't update themselves, so download the installer once.
+New to the game? Choose **Tutorial** on the main menu for a guided six-point game.
 
-### Playing with friends
+## Play with friends
 
-- **Host:** Choose **Play online**, then **Host a lobby**, then **Create lobby**. Send your friends the 6-letter lobby code.
-- **Join:** Choose **Play online**, then **Join by code**, and type in the code. You can also pick the lobby from the list.
-- **Play alone:** Choose **Play vs bots** and set one difficulty for all opponents.
+- **Host:** Choose **Play online → Host a lobby → Create lobby**, then send your friends the 6-letter code.
+- **Join:** Choose **Play online → Join by code**, or pick the lobby from the list.
+- **Play alone:** Choose **Play vs bots** and set their difficulty.
 
-Everyone needs an internet connection to play online. There are no accounts and nothing to sign up for.
+Everyone online needs the latest version. The game offers to update itself when there’s a new one.
 
-### Save, continue and reconnect
+## Five levels of bot
+
+| Level | How it plays |
+| --- | --- |
+| 1&nbsp;·&nbsp;Rookie | Picks weak sites and accepts any legal trade it can afford. |
+| 2&nbsp;·&nbsp;Casual | Makes frequent mistakes but expects at least as many cards as it gives. |
+| 3&nbsp;·&nbsp;Skilled | Favors productive sites and keeps resources for imminent cities and settlements. |
+| 4&nbsp;·&nbsp;Expert | Plans expansion, competes for awards and watches the leader when trading. |
+| 5&nbsp;·&nbsp;Master | Plans multi-step wins, combines development cards with harbor trades and weighs the resources a rival would gain. |
+
+In an online lobby, the host can add bots and choose a level for each one. New bots start at **3 · Skilled**.
+
+## What’s in the game
+
+- **Direct online play.** Host open or password-protected lobbies. Players find each other through public Nostr relays (via [Trystero](https://github.com/dmotz/trystero)), and game traffic goes directly between them over encrypted WebRTC.
+- **Games that survive a dropped connection.** Your seat is held for five minutes, and another player takes over if the host leaves. You can also save and finish later.
+- **A new map every time.** Maps use the standard 19 tiles and 9 harbors. A 6 and an 8 are never adjacent.
+- **Real trading.** Make offers, counteroffers and one-click bank trades.
+- **An orchestral score.** Twelve pieces by [Scott Buckley](https://www.scottbuckley.com.au/), with twelve more for Christmas. See the [track list, credits and licenses](src/audio/assets/CREDITS.md).
+- **Stats and match history.** Track win rates, streaks, dice and awards, all stored on your own device.
+
+## Guides
+
+<details>
+<summary><b>Controls</b></summary>
+
+| Input | Action |
+| --- | --- |
+| Left-drag | Rotate the camera |
+| Right-drag, **W A S D** or arrow keys | Move the camera |
+| Scroll | Zoom |
+| **Home** | Return to the overview |
+| **H** | Hide or show the interface |
+| **R** / **E** | Roll the dice / end your turn |
+| **T** | Trade |
+| **1** to **4** | Build a road, a settlement or a city, or buy a development card |
+| **Y** / **N** | Accept an offer / decline or withdraw it |
+| **Enter** | Open chat |
+| **Esc** | Cancel a placement, close a dialog or open the menu |
+| **F11** | Switch between fullscreen and a window |
+
+</details>
+
+<details>
+<summary><b>Playing a match</b></summary>
+
+- **Building.** Gray actions are unavailable. A red ring marks each missing resource, and the gold tabs show your remaining pieces. Hover over an action for its cost, or over a marked site to preview its resources, numbers and harbor rate.
+- **Trading with players.** Press **T**, set your terms under **Players** and send the offer. Then select a reply and confirm one deal. **Counteroffer** lets you edit either side, and your terms stay private until you send them.
+- **Trading with the bank.** Click one of your resources in the bottom left, then the one you want. The menu stays open for repeat trades.
+- **Quiet turns.** Switch off **Open to trades** below the player list to silence incoming offers. You can still make your own.
+- **The Robber.** Only the occupied tile stops producing. Buildings on its corners still collect from their other tiles.
+- **Dice.** **Settings → Roll dice in the center** gives you a closer look. **Roll distribution** in the player panel shows the table’s rolls so far.
+- **Chat and emotes.** Click the speaker beside a player to mute them, or the speech bubble beside Chat to mute the table. **Settings → Disable chat and emotes** hides both. An offline English filter checks messages and names.
+
+</details>
+
+<details>
+<summary><b>Graphics and visibility</b></summary>
+
+- **High** adds soft shadows. On compatible GPUs it also adds contact shadows, a glow around bright light, distance haze and background softening when you zoom in.
+- **Performance** skips those effects and limits the resolution on high-density screens.
+- **Improved visibility** adds large symbols at a distance: gold crowns for cities, brass houses for settlements and a red hood for the Robber.
+- **Pause rotation** in the lobby holds the map still while you inspect it.
+
+</details>
+
+<details>
+<summary><b>Things to look for on the island</b></summary>
+
+- Horse-drawn wagons and cattle herders travel any continuous road between two towns, even if its stretches belong to different players.
+- A bear sometimes hunts the sheep from a neighboring forest. Two lambs join each pasture once a player reaches 7 public points.
+- Something with glowing eyes lives in the mountain mines.
+- Passing ships sometimes trade broadsides, and on rare occasions a Kraken rises beneath a merchant.
+- In the snow, the Robber wears a scarf and you can see his breath.
+
+These events only change what you see. Resources, timing and scoring stay the same.
+
+</details>
+
+<details>
+<summary><b>Save, continue and reconnect</b></summary>
 
 - **Save & exit** is in the game menu under **Esc**. When playing against bots it saves your position on this device. Online, only the host can save and close the table for everyone.
 - **Continue game** appears on the title screen when you have saves or online tables to rejoin. Choose **Continue** beside **Vs Bots** or **Reopen** to host a saved match. The original code and password still work. Let friends return to their seats, then select **Continue game** in the lobby. Clocks stay paused while you wait.
@@ -48,71 +148,33 @@ Everyone needs an internet connection to play online. There are no accounts and 
 
 Use the same game build on every device. Saves and rejoin shortcuts are local to your FREEHOLD profile. Removing a shortcut keeps the live table open. Removing a saved game deletes that local copy.
 
-To uninstall, open **Settings → Apps** in Windows, find **FREEHOLD** and click **Uninstall**.
+</details>
 
-### Learn the game
-
-Choose **Tutorial** on the main menu for a guided, six-point game on the island. Follow the gold markers to place your opening pieces, collect resources, move the Robber, trade with the bank and a rival, upgrade a city and earn Grand Road. Dice and rival moves are scripted. Use **Back** to repeat a step or **Exit tutorial** to return to the menu. **How to play** remains available as a reference during a match.
-
-### Stats and match history
+<details>
+<summary><b>Stats and match history</b></summary>
 
 - **Stats** shows your win rate, streaks, average victory points, buildings, awards, trading, development cards and Robber activity. Production counts cards earned from dice rolls. The dice chart includes every player's rolls. Awards count when you hold them at the end.
 - **Match history** lists completed games newest first. Expand a game to see the final standings, hidden points, bot levels, your activity and the dice distribution. Filter either page by bot difficulty or by online play, including hosted and joined games.
 - Results are saved locally for this FREEHOLD profile. Changing your display name keeps your history. If the game ends while you’re disconnected, it counts as neither a win nor a loss for you. If you were connected at the finish but missed the final score, you can recover it by rejoining while the host still has the match open. Older hosts provide final standings only.
 - Tutorials and unfinished matches stay out of both pages. No account or history sync is required.
 
-### Bot difficulty
+</details>
 
-In an online lobby, the host can add a bot and choose its level beside its name. Everyone can see the levels. They stay fixed during play and carry over to a rematch. New bots default to **3 · Skilled**. Bots taking over an expired seat always start at that level.
+<details>
+<summary><b>Updating and uninstalling</b></summary>
 
-| Level | How it plays |
-| --- | --- |
-| 1 · Rookie | Picks weak sites and accepts any legal trade it can afford. |
-| 2 · Casual | Makes frequent mistakes but expects at least as many cards as it gives. |
-| 3 · Skilled | Favors productive sites and keeps resources for imminent cities and settlements. |
-| 4 · Expert | Plans expansion, competes for awards and watches the leader when trading. |
-| 5 · Master | Plans multi-step wins, combines development cards with harbor trades and weighs the resources a rival would gain. |
+FREEHOLD checks GitHub for a new release on the title screen and before you play online. Choose **Update now** to download and install it in the game. If you choose **Not now**, a notice stays in the bottom left until you update, and the popup returns when a newer version is out.
 
-### Exploring the island
+Online play needs the latest version and a working connection to GitHub. Bots, the tutorial and everything else work without either. A game in progress is never interrupted, and you can always rejoin a live one. The portable edition opens the new download in your browser. Version 1.3.0 and earlier can't update themselves, so download the installer once.
 
-- FREEHOLD starts in fullscreen. Use **F11** or the **Fullscreen** switch in Settings to play in a window.
-- Choose **Pause rotation** in the lobby to inspect the map. **Resume rotation** starts it spinning again. This preference stays on your device.
-- In **Settings**, turn on **Roll dice in the center** to see the animation in the middle of the screen. The result then returns to the corner. Expand **Roll distribution** at the bottom of the player panel for the current table’s rolls. **Stats** in the main menu has totals across completed games.
-- **Esc** cancels a placement, closes a dialog, or opens the game menu. The match continues while the menu is open.
-- Gray actions are unavailable. A red ring marks each missing resource and the gold tabs show your remaining pieces. **Develop** shows how many cards are left in the shared deck. Hover over an action for the exact cost and reason.
-- Press **T** to trade. The bank keeps your selection for repeat exchanges while supplies last. Under **Players**, send an offer, select a reply to review it and confirm one deal. Press **Y** to accept an incoming offer or **N** to decline or withdraw. Choose **Counteroffer** to edit either side. The proposer sees **Drafting counter…** while you edit. Bots preparing a counteroffer show the same status. Your terms stay private until you send them.
-- Read **You give** and **You receive** from your side of the deal. If someone declines your counteroffer, a notice appears above the board and the decision stays in Activity.
-- Each match starts with **Open to trades** enabled. Switch it off below the player list to withdraw your reply and silence incoming offers. You can still use the bank and make your own offers on your turn.
-- Choose the smiley to send a painted sheep emote. Click the speaker beside a player or bot to mute them, or the speech bubble beside Chat to mute the whole table. These choices last for the session.
-- **Settings → Disable chat and emotes** hides chat and reactions in lobbies and games on this device. Trades, Activity and connection notices remain available. An offline English filter checks messages and names. Bots use a neutral name if a previous save or peer supplies a blocked one.
-- Hover over a resource to see your hand, the bank supply and your best exchange rate. Collapse Activity and Chat with the arrow, or press **Enter** to open chat.
-- **W A S D** or the arrow keys move the camera around the island. Drag with the left mouse button to rotate, drag with the right to pan, and scroll to zoom. **Home** returns to the overview.
-- Turn on **Settings → Improved visibility** for large symbols at a distance: gold crowns for cities, brass houses for settlements and a red hood for the Robber. It is off by default. Only the occupied tile stops producing. Buildings on its corners can still collect from their other tiles.
-- Press **H** or select the eye button for a scenic view without the HUD or tile labels. Press **H** again or **Esc** to return. The HUD also returns when your turn begins.
-- Click one of your resources in the bottom left to see what the bank gives for it, then click a resource to trade at once. The menu stays open for repeat trades.
-- Click around the island while you wait. Trees and bushes shake, animals jump, gulls and geese swerve away, the traders and the fisher wave back, and the sea splashes. Snowy branches drop their snow and slowly gather more. Everything answers with a sound that only you hear.
-- Hover over a marked settlement site to preview the neighboring resources, production numbers and harbor rate.
-- **High** graphics use soft shadows. On compatible GPUs they also add contact shadows, a glow around bright light, and distance haze. When you zoom in, the distant background softens. **Settings → Performance** skips those effects and limits the resolution on high-density screens.
+To uninstall, open **Settings → Apps** in Windows, find **FREEHOLD** and click **Uninstall**.
 
-### Features
-- **Online lobbies, peer to peer.** Host or browse lobbies and make them open or password protected. Players can also join by a 6-letter code. Peers find each other through public Nostr relays (via [Trystero](https://github.com/dmotz/trystero)), and the game traffic itself flows directly between players over encrypted WebRTC. No server needs to be run.
-- **Host migration.** The host validates moves and sends each player a view with other hands and the deck hidden. One connected human receives a separate private recovery copy in memory, including hands and the deck, so they can take over if the host disappears. Play with people you trust. If both the host and that player lose their connections together, the others may need to reconnect or reopen a save.
-- **Bots** can fill seats, or you can practice offline against 1–3 bots. They take an unused blue, red, orange or black set of pieces. You can choose your own colour in your profile.
-- **Maps** are randomized from the standard 19-tile set. 6s and 8s are never adjacent, and there are 9 harbors (four 3:1 and five 2:1).
-- **Players** each get a unique portrait (16 to choose from) and colour, plus emotes and chat.
-- **Christmas.** Turn on **Settings → Christmas** and snow drifts down, settles and slowly whitens the island. Fairy lights glow in the trees, the flocks, the cattle and even the bear put on Santa and elf jumpers, Father Christmas takes the reins of the cart, and a soundtrack of orchestral carols replaces the usual score. Terrain stays easy to tell apart. The setting only affects your own screen.
-- **Audio.** Twelve orchestral pieces by [Scott Buckley](https://www.scottbuckley.com.au/) play offline and crossfade over the island. See the current title or skip ahead in **Settings → Audio**. The master, music and effects sliders control the mix. Music and effects have separate switches, and the HUD has a quick mute button. [Track list, credits and licences](src/audio/assets/CREDITS.md).
-- **Terrain and weather.** Wind moves through fields of grain, pines and broadleaf trees. Worn tracks connect the meadows, clay terraces, snowy ridges and half-buried ruins. Look inside the mountain mines to find a pair of glowing eyes that blink from time to time. Now and then a tumbleweed rolls across the desert. Waves break along rocky beaches and sunlight ripples across the shallows.
-- **Wildlife.** Sheep choose fresh grazing spots and scatter when a bear hunts from a neighbouring forest. The bones fade before a new sheep joins the flock. Once any player reaches 7 public victory points, two lambs join each wool pasture. Look offshore for leaping dolphins, rarer surfacing whales and patrols steering around schools of fish. On snowy Peaks, the Robber wraps up in a scarf and you can see his breath.
-- **Road traffic.** Horse-drawn wagons and cattle herders appear as soon as a continuous road connects two settlements or cities. They pass through intermediate towns and skip dead ends. The kerbs and two inset rows of paving show who owns each stretch. Roads of different colors can form one route.
-- **Victory.** Fireworks launch from the winner’s settlements and cities in their colour. The island darkens as peonies, willows, palms and crossettes light the sea. Travellers stop and cheer along the winning roads. Select **View board** on the results screen to look around.
-- **Credits.** Open **Credits** from the main menu for the soundtrack, sound effects, artwork and software credits.
-- **Shipping.** A settlement or city on either end of a harbor adds a crane and a flag that flies in the wind. One fisher sits on an empty pier and moves to the walkway if you claim that harbor. Merchants furl their sails and exchange cargo at these piers. Most patrols pass peacefully, but sometimes the two ships shorten sail and trade broadsides. Right-drag to pan out to the ships and press **Home** to return to the island.
-- **Kraken.** On rare occasions a whirlpool opens beneath a passing merchant. The attack is a local visual effect. All resources, trades and harbor bonuses stay intact.
-
-These animations run locally and leave resources, turn timing and scoring unchanged.
+</details>
 
 ## Develop
+
+<details>
+<summary><b>Build, test and release</b></summary>
 
 ```sh
 npm install
@@ -131,7 +193,7 @@ npm run dist      # build release/FREEHOLD-Setup-*.exe and FREEHOLD-Portable-*.e
 `gh release create vX.Y.Z release/FREEHOLD-Setup-X.Y.Z.exe release/FREEHOLD-Setup-X.Y.Z.exe.blockmap release/FREEHOLD-Portable-X.Y.Z.exe release/latest.yml`.
 The in-game updater needs `latest.yml`. The blockmap lets it download only the parts that changed. Every published
 release locks older versions out of online play until they update. Drafts and pre-releases don't.
-If the version changes, update the two download links at the top of this README too.
+If the version changes, update the download links in this README too.
 
 To run several local instances with separate profiles, use `FREEHOLD.exe --profile=2`.
 
@@ -162,3 +224,5 @@ npm run harness -- sim --games 100    # bot-only games and statistics
 | `src/main/main.cjs` | Electron main process |
 | `tests/harness/`, `tests/scenarios/` | Rules test harness and JSON scenarios |
 | `scripts/harness.mjs` | Harness command line (`npm run harness -- help`) |
+
+</details>
