@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GEO } from '../game/board.js';
 import { TAU, TOP, smooth, paint, column, box, beam, finish, model, makeRand, canvasTexture } from './geo.js';
 import { vegetation } from './foliage.js';
+import { beachHeight } from './coast.js';
+import { air } from './air.js';
 
 const materials = ['pasture', 'forest', 'fields', 'hills', 'mountains', 'desert'];
 export const MILL = { x: 0.37, z: -0.198 };
@@ -30,7 +32,8 @@ export function surface(h, type, angle) {
   return (x, z) => {
     const u = x * c - z * s,
       v = x * s + z * c;
-    const edge = 1 - smooth(0.65, 0.865, extent(x, z));
+    // Grade the full width of the paving, then blend back into each biome.
+    const edge = 1 - smooth(0.63, 0.83, extent(x, z));
     const n = hills(x + h.x, z + h.y);
     if (type === 'pasture') return TOP + edge * (0.036 + n * 0.032);
     if (type === 'fields') return TOP + edge * (0.036 + 0.024 * n + 0.005 * Math.cos(82 * u));
@@ -125,10 +128,11 @@ function groundMesh(surfaces, radius, map, time) {
       const x = Math.cos(a) * r,
         z = Math.sin(a) * r;
       const rim = (22 - k) * 0.05;
-      const y = beachHeight(x, z, rim);
+      const rough = hills(x, z);
+      const y = beachHeight(x, z, rim, rough);
       const i = pos.length / 3,
         next = j === N - 1 ? i + 1 - N : i + 1;
-      vertex(x, y, z, x / 5.6, z / 5.6, 5, 0.57 + y + 0.09 * hills(x, z), 0, -rim - 1);
+      vertex(x, y, z, x / 5.6, z / 5.6, 5, 0.57 + y + 0.09 * rough, 0, -rim - 1);
       if (k) indices.push(i - N, next, i, i - N, next - N, next);
     }
   }
@@ -148,6 +152,7 @@ function groundMesh(surfaces, radius, map, time) {
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.clockTime = time;
+    shader.uniforms.settled = air.snow;
     const vars = 'varying vec3 ground; varying vec3 profile;\n';
     shader.vertexShader =
       vars +
@@ -162,7 +167,7 @@ function groundMesh(surfaces, radius, map, time) {
       );
     shader.fragmentShader =
       vars +
-      'uniform float clockTime;\n' +
+      'uniform float clockTime, settled;\nfloat snowMask = 0.;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
@@ -205,19 +210,52 @@ function groundMesh(surfaces, radius, map, time) {
           base = mix(base, rock * vec3(1.,.88,.77), (1.-smoothstep(.32,.72,slope+.44*grit))*.94);
           base *= .59 + .41 * smoothstep(.018,.16, ground.y + .02*noise);
         }
+        if (settled > 0.) {
+          // Each biome keeps a signature through the snow: grass and wheat
+          // stubble in drifts, bare clay on every riser, open sand between
+          // the dunes and dark leaf litter under the firs.
+          float bank = texture2D(map,vec2(.026,.53)+abs(fract(p*.31)-.5)*vec2(.54,.88)).g;
+          float drift = .55*bank + .42*sin(p.x*3.7+sin(p.y*2.9))*sin(p.y*4.3-p.x*1.7) + 1.05*(slope-.86) + .5*grit;
+          // Threshold and greatest depth of cover for each kind of ground.
+          vec2 lay = kind == 0. ? vec2(.0,.84) : kind == 1. ? vec2(-.08,.86) : kind == 2. ? vec2(.02,.74)
+                   : kind == 3. ? vec2(.1,.8) : kind == 4. ? vec2(-.62,.96) : vec2(.1,.72);
+          float lane = 0.;
+          if (edge >= 0.) {
+            lay = mix(lay, vec2(-.16,.9), smoothstep(.76,.93,edge));
+            lane = smoothstep(.93,1.,edge);
+          } else {
+            lay = vec2(-.2,.93);
+            // Waves keep the wet sand clear.
+            drift -= 2.4 * (1.-smoothstep(.03,.15,ground.y + .05*(noise-.2)));
+          }
+          snowMask = smoothstep(0.,.3, drift + 1.35*settled - 1.02 - lay.x) * lay.y * smoothstep(0.,.25,settled);
+          snowMask *= 1. - .35 * lane;
+          vec3 powder = mix(vec3(.62,.72,.9), vec3(.9,.94,.99), smoothstep(.0,.55,.5*bank + slope*.4 + .3*grit));
+          base = mix(base * mix(1.,.82,settled), powder * (.93 + .5*grit), snowMask);
+        }
         diffuseColor.rgb = base;
         float clouds=sin(p.x*1.3-clockTime*.16)+cos(p.y*1.8+clockTime*.07)+sin(dot(p,vec2(2.,1.5))-clockTime*.22);
         diffuseColor.rgb *= 1.-.12*smoothstep(.55,2.6,clouds);
       `,
+      ).replace(
+        '#include <opaque_fragment>',
+        `
+        // Loose crystals catch the sun one at a time as the camera moves.
+        if (snowMask > .3) {
+          vec2 grain = ground.xz * 210.;
+          vec2 cell = floor(grain);
+          float roll = fract(sin(dot(cell, vec2(12.9898,78.233))) * 43758.5453);
+          float facet = fract(roll * 7.13 + dot(normalize(vViewPosition), vec3(3.1,5.7,2.3)));
+          float speck = 1. - smoothstep(.1,.42,length(fract(grain)-.5));
+          float near = 1. - smoothstep(.35,1.1,fwidth(grain.x)+fwidth(grain.y));
+          outgoingLight += vec3(1.,.96,.88) * speck * near * step(.965,roll) * smoothstep(.8,1.,facet)
+            * dot(outgoingLight,vec3(.333)) * 7. * snowMask;
+        }
+        #include <opaque_fragment>
+      `,
       );
   };
   return model(g, material);
-}
-
-function beachHeight(x, z, rim) {
-  const rough = hills(x, z);
-  const shore = smooth(0.028, 0.432 + rough * 0.115, rim);
-  return TOP - 0.012 - (0.296 + 0.04 * rough) * (1 - shore);
 }
 
 function rocks(parts, rand, x, y, z, r, base) {
@@ -273,7 +311,7 @@ function shoreline(parts, trees, radius, board, rand) {
       const r = radius(a) - rim;
       const x = r * Math.cos(a),
         z = r * Math.sin(a),
-        y = beachHeight(x, z, rim);
+        y = beachHeight(x, z, rim, hills(x, z));
       const size = 0.018 + rand() ** 2 * (outcrop ? 0.172 : 0.071);
       pt.set(x, 0, z);
       const footprint = y > 0.19 && i % 2 === 0 ? 0.112 : size;
@@ -285,8 +323,8 @@ function shoreline(parts, trees, radius, board, rand) {
         coastalEdges.some((edge) => {
           const end = Math.min(edge.start.distanceTo(pt), edge.end.distanceTo(pt));
           return (
-            end < 0.296 + footprint ||
-            edge.closestPointToPoint(pt, true, nearest).distanceTo(pt) < 0.103 + footprint
+            end < 0.326 + footprint ||
+            edge.closestPointToPoint(pt, true, nearest).distanceTo(pt) < 0.145 + footprint
           );
         })
       )
@@ -416,6 +454,7 @@ function wheat(h, site, rand, trees) {
       if (
         extent(x, z) > 0.795 + 0.04 * rand() ||
         !clearSite(x, z, 0.338) ||
+        (x < -0.54 && Math.abs(z) < 0.31) ||
         Math.abs(v + 0.16) < 0.044 ||
         Math.hypot(x - MILL.x, z - MILL.z) < 0.173
       )
@@ -432,7 +471,8 @@ export function landscape(group, board, rand, radius, map, parts, time) {
     const angle = type === 'mountains' ? Math.PI + (rand() - 0.5) * 2 : rand() * TAU;
     return { angle, type, height: surface(GEO.hexes[id], type, angle) };
   });
-  group.add(groundMesh(surfaces, radius, map, time));
+  const ground = groundMesh(surfaces, radius, map, time);
+  group.add(ground);
   for (const h of GEO.hexes) {
     const site = surfaces[h.id],
       { type, height } = site;
@@ -452,10 +492,10 @@ export function landscape(group, board, rand, radius, map, parts, time) {
       const trail = Math.abs(z - 0.045 * Math.cos(x * 6)) < 0.085;
       if (forest && !trail && Math.hypot(x, z) > 0.18 && i < 112) {
         const size = (0.23 + rand() * 0.34) * (1 - 0.43 * smooth(0.63, 0.89, dist));
-        if (i % 5 === 0) trees.oak(parts, X, y, Z, size * 0.87, i % 3 ? '#95a93e' : '#c68a31');
-        else trees.tree(parts, X, y, Z, size);
+        if (i % 5 === 0) trees.oak(X, y, Z, size * 0.87, i % 3 ? '#95a93e' : '#c68a31');
+        else trees.tree(X, y, Z, size);
       } else if (alpine && y < 0.43 && i % 2 === 0 && !(z > 0.35 && Math.abs(x) < 0.18)) {
-        trees.tree(parts, X, y, Z, 0.117 + rand() * 0.175);
+        trees.tree(X, y, Z, 0.117 + rand() * 0.175);
       } else if ((alpine || type === 'hills' || forest) && i < 63 && y < 0.53) {
         const size = 0.013 + rand() ** 2 * 0.055;
         rocks(parts, rand, X, y - size * 0.37, Z, size, alpine ? '#7f8585' : forest ? '#796450' : '#c47c4b');
@@ -471,7 +511,6 @@ export function landscape(group, board, rand, radius, map, parts, time) {
       const dz = 0.26 * (rand() - 0.5);
       if (type === 'pasture') {
         trees.oak(
-          parts,
           sign * 0.68 + h.x,
           height(sign * 0.68, dz),
           h.y + dz,
@@ -479,9 +518,11 @@ export function landscape(group, board, rand, radius, map, parts, time) {
           '#95a338',
         );
       } else {
-        for (let j = 0; j < 3; j++) {
-          const z = dz + 0.108 * (j - 1);
-          trees.tree(parts, h.x - 0.68, height(-0.68, z), z + h.y, 0.23 + 0.16 * rand(), 0.52);
+        // A staggered windbreak, with space below the canopy for a low hedge.
+        for (let j = -1; j <= 1; j++) {
+          const x = -0.64 + (rand() - 0.5) * 0.048 + (j === 0 ? 0.042 : 0);
+          const z = dz * 0.34 + 0.167 * j + (rand() - 0.5) * 0.025;
+          trees.poplar(h.x + x, height(x, z), h.y + z, (j === 0 ? 0.45 : 0.32) + 0.1 * rand());
         }
       }
       for (let j = 0; j < 17; j++) {
@@ -565,6 +606,7 @@ export function landscape(group, board, rand, radius, map, parts, time) {
     }
   }
   shoreline(parts, trees, radius, board, rand);
-  group.add(trees.mesh());
-  return { surfaces };
+  const { grove, leaves, trunks, lights } = trees.meshes(map, board.seed, air.lights);
+  group.add(leaves, trunks, lights);
+  return { surfaces, grove, lights, ground };
 }

@@ -1,0 +1,23 @@
+{
+  "name": "A settlement and a city touching the Robber still collect from adjacent tiles on either turn",
+  "game": { "players": 2, "seed": 1 },
+  "setup": {
+    "pieces": { "0": { "settlements": [42] }, "1": { "cities": [30], "settlements": [53] } },
+    "play": { "current": 0, "sub": "roll", "turn": 3 }
+  },
+  "steps": [
+    { "set": { "raider": 13 } },
+    { "act": "roll", "dice": 6, "note": "The Robber stops pasture 13, while mountains 18 also rolls a 6" },
+    { "expect": { "players.0.hand.wool": 0, "players.1.hand.wool": 0, "players.1.hand.ore": 1 } },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 9, "note": "Pasture 17 pays the same resource to the same settlement on the opponent's turn" },
+    { "expect": { "players.0.hand.wool": 1, "bank.wool": 18 } },
+    { "act": "endTurn" },
+    { "act": "roll", "dice": 12, "note": "Fields 8 pays the city twice" },
+    { "expect": { "players.1.hand.grain": 2, "bank.grain": 17 } },
+    { "act": "endTurn" },
+    { "set": { "raider": 17 } },
+    { "act": "roll", "dice": 6, "note": "After the Robber moves, pasture 13 pays both buildings again" },
+    { "expect": { "players.0.hand.wool": 2, "players.1.hand.wool": 2, "bank.wool": 15 } }
+  ]
+}

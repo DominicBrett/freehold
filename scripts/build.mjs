@@ -20,5 +20,6 @@ await build({
 });
 for (const f of ['index.html', 'styles.css']) copyFileSync(join(root, 'src/renderer', f), join(dist, f));
 cpSync(join(root, 'src/renderer/art'), join(dist, 'art'), { recursive: true });
+cpSync(join(root, 'src/renderer/video'), join(dist, 'video'), { recursive: true });
 cpSync(join(root, 'src/audio/assets'), join(dist, 'audio'), { recursive: true });
 console.log('Renderer built to dist/');

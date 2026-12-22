@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TAU, box, beam, column, finish, model, paint, round } from './geo.js';
 import { barrel, crate } from './cargo.js';
 import { quadruped } from './animals.js';
+import { YULE, dressUp, elfHat, santaHat, shared } from './jumpers.js';
 
 const hide = '#633621',
   iron = '#332628',
@@ -13,8 +14,17 @@ const hide = '#633621',
 // Local origin at the hips. The driver's hands use the same local position
 // as the reins, including when the bench pitches on uneven paving.
 const grip = [0.04, 0.032, 0.017];
-function figure(seated) {
-  const shirt = seated ? '#355873' : '#9f3625';
+const everyday = {
+  driver: { shirt: '#355873', sleeve: '#355873', scarf, hair: iron, beard: hide },
+  drover: { shirt: '#9f3625', sleeve: '#a13522', scarf, hair: iron, beard: hide },
+};
+// Father Christmas takes the reins and an elf brings up the herd.
+const festive = {
+  driver: { shirt: YULE.red, sleeve: YULE.red, scarf: YULE.snow, hair: YULE.snow, beard: YULE.snow, fur: YULE.snow, mitten: YULE.coal, hat: santaHat },
+  drover: { shirt: YULE.green, sleeve: YULE.green, scarf: YULE.red, hair: iron, beard: hide, fur: YULE.red, mitten: YULE.red, hat: elfHat },
+};
+
+function figure(seated, { shirt, scarf, hair, beard, fur, hat }) {
   const parts = [
     column(shirt, 0, 0.026, 0, 0.017, 0.014, 0.051).scale(0.74, 1, 1),
     round(shirt, 0, 0.046, 0, 0.013, 0.011, 0.021),
@@ -23,15 +33,32 @@ function figure(seated) {
     box(brass, 0.012, 0.008, 0, 0.002, 0.004, 0.006),
     column(skin, 0, 0.055, 0, 0.007, 0.008, 0.015),
     column(scarf, 0, 0.052, 0, 0.009, 0.016, 0.007),
-    beam(scarf, [0.012, 0.052, 0], [0.01, 0.029, 0.011], 0.005, 0.002),
+    ...(fur === scarf ? [] : [beam(scarf, [0.012, 0.052, 0], [0.01, 0.029, 0.011], 0.005, 0.002)]),
     round(skin, 0.003, 0.067, 0, 0.011, 0.014, 0.011, 14),
-    round(iron, -0.004, 0.07, 0, 0.011, 0.013, 0.012),
+    round(hair, -0.004, 0.07, 0, 0.011, 0.013, 0.012),
     round(skin, 0.0135, 0.066, 0, 0.003, 0.003, 0.003),
-    round(hide, 0.007, 0.059, 0, 0.008, 0.006, 0.009),
-    column('#ab6e36', 0, 0.077, 0, 0.024, 0.025, 0.002, 24),
-    column('#d9a657', 0, 0.082, 0, 0.012, 0.014, 0.011, 18),
-    column(hide, 0, 0.08, 0, 0.014, 0.014, 0.003, 18),
+    round(beard, 0.007, 0.059, 0, 0.008, 0.006, 0.009),
   ];
+  if (hat) {
+    parts.push(
+      hat(-0.001, 0.076, 0.6),
+      column(YULE.coal, 0, 0.0125, 0, 0.0168, 0.0174, 0.0052, 18).scale(0.79, 1, 1),
+      box(brass, 0.0136, 0.0125, 0, 0.0018, 0.0062, 0.0074),
+      // One even band of fur down the front of the coat.
+      box(fur, 0.0117, 0.029, 0, 0.0034, 0.032, 0.0058),
+    );
+    // A fur hem below the belt.
+    for (let i = 0; i < 22; i++) {
+      const a = (i * TAU) / 22;
+      parts.push(round(fur, 0.0132 * Math.cos(a), 0.0014 + 0.0006 * Math.sin(i * 5), 0.017 * Math.sin(a), 0.0029, 0.0029, 0.0029, 6));
+    }
+    if (beard === YULE.snow) parts.push(round(beard, 0.0088, 0.0545, 0, 0.0082, 0.0098, 0.0086, 12));
+  } else
+    parts.push(
+      column('#ab6e36', 0, 0.077, 0, 0.024, 0.025, 0.002, 24),
+      column('#d9a657', 0, 0.082, 0, 0.012, 0.014, 0.011, 18),
+      column(hide, 0, 0.08, 0, 0.014, 0.014, 0.003, 18),
+    );
   for (const k of [-1, 1]) {
     parts.push(
       round(iron, 0.012, 0.069, k * 0.005, 0.0015, 0.0015, 0.0015, 6),
@@ -47,34 +74,45 @@ function figure(seated) {
   return finish(parts);
 }
 
+// One arm from shoulder to hand. A festive sleeve is long, with a fur cuff.
+function reach({ sleeve, fur, mitten }, elbow, wrist, [r0, r1, r2, r3], palm) {
+  return finish([
+    beam(sleeve, [0, 0, 0], elbow, r0, r1),
+    beam(fur ? sleeve : skin, elbow, wrist, fur ? r1 : r2, fur ? r1 * 0.92 : r3),
+    round(mitten ?? skin, ...wrist, ...palm),
+    ...(fur ? [round(fur, ...elbow.map((v, i) => v + (wrist[i] - v) * 0.78), r1 * 1.12, r1 * 1.05, r1 * 1.12, 9)] : []),
+  ]);
+}
+
+// Clothes are part of each limb, so change the whole limb. Both versions share
+// one skeleton and cost no extra draw calls.
+function costume(mat) {
+  const pieces = [];
+  return {
+    part(key, role, cut) {
+      const mesh = model(cut(everyday[role]), mat), plain = mesh.geometry;
+      pieces.push((on) => { mesh.geometry = on ? shared(key, () => cut(festive[role])) : plain; });
+      return mesh;
+    },
+    wear: (on) => pieces.forEach((change) => change(on)),
+  };
+}
+
 function drover(mat) {
-  const root = new THREE.Group();
-  const torso = model(
+  const root = new THREE.Group(), { part, wear } = costume(mat);
+  const torso = part('drover', 'drover', (look) => finish(
     [
-      figure(false),
+      figure(false, look),
       box('#635537', -0.017, 0.025, 0, 0.019, 0.031, 0.032),
       beam('#e3c59b', [-0.018, 0.046, -0.021], [-0.018, 0.046, 0.021], 0.007),
       ...[-1, 1].map((k) => beam(hide, [-0.018, 0.046, k * 0.012], [0.011, 0.031, k * 0.012], 0.0025)),
     ],
-    mat,
-  );
-  const arm = model(
-    [
-      beam('#a13522', [0, 0, 0], [0, -0.026, -0.005], 0.007, 0.005),
-      beam(skin, [0, -0.026, -0.005], [0.01, -0.05, -0.005], 0.005, 0.0038),
-      round(skin, 0.01, -0.05, -0.005, 0.0045, 0.006, 0.0045),
-    ],
-    mat,
-  );
+  ));
+  const arm = part('drover left', 'drover', (look) =>
+    reach(look, [0, -0.026, -0.005], [0.01, -0.05, -0.005], [0.007, 0.005, 0.005, 0.0038], [0.0045, 0.006, 0.0045]));
   arm.position.set(0, 0.045, -0.018);
-  const right = model(
-    [
-      beam('#a13522', [0, 0, 0], [0.006, -0.025, 0.006], 0.007, 0.0055),
-      beam(skin, [0.006, -0.025, 0.006], [0.031, -0.016, 0.011], 0.005, 0.004),
-      round(skin, 0.031, -0.016, 0.011, 0.005, 0.006, 0.005),
-    ],
-    mat,
-  );
+  const right = part('drover right', 'drover', (look) =>
+    reach(look, [0.006, -0.025, 0.006], [0.031, -0.016, 0.011], [0.007, 0.0055, 0.005, 0.004], [0.005, 0.006, 0.005]));
   right.position.set(0, 0.045, 0.018);
   const staff = model(
     [
@@ -114,6 +152,7 @@ function drover(mat) {
   return {
     root,
     stride,
+    wear,
     pose(step, gait, graze, { cheer }) {
       const hip = 0.075 - 0.0024 * Math.cos(2 * step);
       legs.forEach(({ thigh, shin }, i) => {
@@ -163,7 +202,7 @@ function wheel(mat, side, radius) {
 }
 
 function wagon(mat) {
-  const root = new THREE.Group();
+  const root = new THREE.Group(), { part, wear } = costume(mat);
   const parts = [
     box('#985a30', 0.061, 0.079, 0, 0.046, 0.007, 0.1),
     box('#5c3723', 0.042, 0.088, 0, 0.005, 0.026, 0.099),
@@ -199,14 +238,11 @@ function wagon(mat) {
       );
   }
   const bed = model(parts, mat),
-    driver = model(figure(true), mat);
+    driver = part('driver', 'driver', (look) => figure(true, look));
   driver.position.set(0.06, 0.09, 0);
   const arms = [-1, 1].map(k => {
-    const arm = model([
-      beam('#355873', [0, 0, 0], [0.013, -0.023, 0.005 * k], 0.0075, 0.0058),
-      beam(skin, [0.013, -0.023, 0.005 * k], [grip[0], grip[1] - 0.045, 0], 0.005, 0.004),
-      round(skin, grip[0], grip[1] - 0.045, 0, 0.005, 0.005, 0.005),
-    ], mat);
+    const arm = part('driver ' + k, 'driver', (look) =>
+      reach(look, [0.013, -0.023, 0.005 * k], [grip[0], grip[1] - 0.045, 0], [0.0075, 0.0058, 0.005, 0.004], [0.005, 0.005, 0.005]));
     arm.position.set(0, 0.045, 0.017 * k);
     driver.add(arm);
     return arm;
@@ -226,6 +262,7 @@ function wagon(mat) {
     root,
     bed,
     driver,
+    wear,
     pose(distance, steering, cheer) {
       for (const { wheels, radius } of axles) for (const w of wheels) w.rotation.z = -distance / radius;
       axles[1].axle.rotation.y = steering;
@@ -313,5 +350,12 @@ export function caravan(mat, cart) {
       ];
   const root = new THREE.Group();
   root.add(...members.map((m) => m.root));
-  return { root, members, adjust: cart ? reins(root, mat, ...members) : null };
+  // Outfits are made the first time that Christmas comes round.
+  let outfits;
+  const dress = (on) => {
+    if (!outfits && !on) return;
+    outfits ??= members.map((m, i) => m.wear ?? dressUp(m, cart ? 'horse' : 'cattle', cart || i === 1 ? 'elf' : 'santa', mat));
+    for (const wear of outfits) wear(on);
+  };
+  return { root, members, dress, adjust: cart ? reins(root, mat, ...members) : null };
 }

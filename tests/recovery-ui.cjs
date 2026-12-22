@@ -115,11 +115,15 @@ app.whenReady().then(async () => {
   console.log('Practice save survived a renderer reload.');
   const guest = await player('Silver');
   const third = await player('Birch');
-  await host.run("click('[data-act=online]'); click('[data-host]'); q('[data-pw]').value = 'lake'; click('[data-go]')");
+  await host.run("click('[data-act=online]')");
+  await host.check("a.screen === 'online'");
+  await host.run("click('[data-host]'); q('[data-pw]').value = 'lake'; click('[data-go]')");
   await host.check("a.screen === 'lobby'");
   const code = await host.run('return s.lobby.id');
   const join = async p => {
-    await p.run(`click('[data-act=online]'); q('[data-code]').value = '${code}'; click('[data-join]');
+    await p.run("click('[data-act=online]')");
+    await p.check("a.screen === 'online'");
+    await p.run(`q('[data-code]').value = '${code}'; click('[data-join]');
       q('[data-pw]').value = 'lake'; click('[data-ok]')`);
     await p.check("a.screen === 'lobby'");
   };
@@ -135,6 +139,22 @@ app.whenReady().then(async () => {
   await third.check("a.screen === 'game'");
   const id = await host.run("return s.match.id");
   console.log('Three players in a password-protected game.');
+  await host.run(`
+    Object.assign(s.state, { phase: 'play', sub: 'main', current: 1, turnNumber: 2 });
+    s.state.players[1].hand.timber = 1;
+    s.state.bank.timber--;
+    s.broadcastState();
+  `);
+  await guest.check("s.view.sub === 'main'");
+  await guest.run("s.act({ type: 'offerTrade', give: { timber: 1 }, want: { wool: 1 } })");
+  await third.check("q('[data-counter]')");
+  await third.run("click('[data-counter]')");
+  await guest.check("q('.resp.drafting[data-review=\"2\"]')");
+  await third.run("click('[data-key=trade] [data-close]')");
+  await guest.check("!q('.resp.drafting')");
+  await guest.run("click('[data-cancel]')");
+  await third.check("!s.view.trade");
+  console.log('Counteroffer status reached the proposer through the host.');
   await third.run("click('[data-menu]'); click('[data-leave]'); click('[data-yes]')");
   await guest.check("q('[data-rejoin]')?.textContent.startsWith('4:')");
   await third.run("click('[data-act=stats]')");

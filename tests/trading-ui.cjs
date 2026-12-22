@@ -42,12 +42,14 @@ app.whenReady().then(async () => {
   await run(`
     click('[data-act=credits]');
     check(q('[data-key=credits]').textContent.includes('Scott Buckley'), 'credits page');
-    check(document.querySelectorAll('.credits-columns li').length === 12, 'track list');
+    check(document.querySelectorAll('.credits-columns li').length === 23, 'track list');
   `);
   await shot('credits');
   await run(`
     click('[data-close]');
     click('[data-act=settings]');
+    check(!q('.roll-stats'), 'roll chart lives in the player panel');
+    check(!a.marks && !a.christmas, 'symbols and Christmas are off by default');
     check(!q('[name=traffic]'), 'no traffic preference');
     check(!a.chatDisabled, 'chat on initially');
     click('[data-disable-chat]');
@@ -103,6 +105,13 @@ app.whenReady().then(async () => {
     s.lobby.started = false;
     s.state = s.view = null;
     s.broadcastLobby();
+    if (!a.board.controls.autoRotate) click('[data-rotation]');
+    click('[data-rotation]');
+    check(!a.board.controls.autoRotate && a.board.controls.enabled, 'pause without disabling camera');
+    s.broadcastLobby();
+    check(!a.board.controls.autoRotate && q('[data-rotation]').textContent.includes('Resume'), 'pause survives lobby refresh');
+    click('[data-rotation]');
+    check(a.board.controls.autoRotate, 'resume lobby camera');
     click('[data-mute-chat]');
     check(s.chatMuted, 'lobby chat muted');
     click('[data-mute-chat]');
@@ -158,6 +167,29 @@ app.whenReady().then(async () => {
     check(winter.children.every(p => !p.isSprite || !p.visible), 'breath fades between puffs');
     board.moveRobber(g.raider, false);
     check(!winter.visible, 'winter gear removed');
+    // A city at the corner of tiles 8, 12 and 13. Exercise a short bank
+    // and a blocked tile independently of the random practice map.
+    const originalIcon = board.floatIcon;
+    const icons = [];
+    board.floatIcon = resource => icons.push(resource);
+    const payout = { grain: 0 };
+    const production = {
+      board: { hexes: g.board.hexes.map((_, i) => ({ number: i === 8 ? 12 : 6, terrain: 'fields' })) },
+      raider: 13, buildings: { 30: { owner: 0, type: 'city' } },
+      events: [{ type: 'produce', roll: 12, gains: [payout] }],
+    };
+    board.showProduction(production, 12);
+    check(!icons.length, 'no award animation for an empty bank');
+    payout.grain = 1;
+    board.showProduction(production, 12);
+    check(icons.length === 1 && payout.grain === 1, 'partial city payment by the Robber');
+    payout.grain = 2;
+    board.showProduction(production, 12);
+    check(icons.length === 3, 'two cards on a full city payment');
+    production.raider = 8;
+    board.showProduction(production, 12);
+    check(icons.length === 3, 'blocked tile shows no cards');
+    board.floatIcon = originalIcon;
     const stock = () => q('[data-a=dev] .stock').textContent;
     check(Number(stock()) === g.devDeck.length, 'development deck stock');
     const deck = g.devDeck;
@@ -289,6 +321,12 @@ app.whenReady().then(async () => {
   await shot('incoming');
   await run(`
     click('[data-counter]');
+    check(s.drafting.has(1), 'proposer notified while drafting');
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+    check(!g.trade.responses[1], 'ignore trade shortcut inside editor');
+    click('[data-close]');
+    check(!s.drafting.size, 'closing editor clears status');
+    click('[data-counter]');
     check(q('button[data-offer]').disabled, 'cannot counter with missing goods');
     click('[data-side=give][data-r=ore][data-d="-1"]');
     click('[data-side=give][data-r=wool][data-d="1"]');
@@ -298,6 +336,7 @@ app.whenReady().then(async () => {
   await run(`
     click('button[data-offer]');
     check(s.state.trade.counters[1].give.wool === 1 && s.state.trade.counters[1].want.timber === 2, 'counter terms');
+    check(!s.drafting.size, 'submission clears status');
     s.mySeat = 0;
     s.apply(2, { type: 'respondTrade', id: g.trade.id, accept: true });
     s.apply(3, { type: 'respondTrade', id: g.trade.id, accept: false });
@@ -370,6 +409,81 @@ app.whenReady().then(async () => {
     s.broadcastState();
     check(q('[data-a=road]:disabled .empty-stock'), 'no pieces left');
     check(q('[data-a=dev]:disabled').ariaDescription.includes('empty'), 'empty development deck');
+    g.players[0].hand.timber = 1;
+    g.players[1].hand.wool = 1;
+    s.act({ type: 'offerTrade', give: { timber: 1 }, want: { wool: 1 } });
+    s.editCounter(s.state.trade.id, true, 1);
+    check(q('.resp.drafting').textContent.includes('Drafting counter'), 'drafting in the offer panel');
+    s.editCounter(s.state.trade.id, false, 1);
+    check(!q('.resp.drafting'), 'drafting indicator clears');
+    s.mySeat = 1;
+    s.broadcastState();
+    const key = (key, props = {}, target = document.body) =>
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...props }));
+    key('n', {}, q('[data-chat] input'));
+    key('y', { repeat: true });
+    key('n', { ctrlKey: true });
+    check(!s.state.trade.responses[1], 'chat, repeats and modified keys ignored');
+    key('n');
+    check(s.state.trade.responses[1] === 'decline', 'decline shortcut');
+    key('Y');
+    check(s.state.trade.responses[1] === 'accept', 'accept shortcut');
+    s.mySeat = 0;
+    s.act({ type: 'cancelTrade' });
+    s.state.sub = 'roll';
+    s.broadcastState();
+    click('[data-settings]');
+    if (!a.centerDice) click('[data-center-dice]');
+    check(localStorage.getItem('freehold.centerDice') === 'true', 'center dice saved');
+    click('[data-marks]');
+    click('[data-christmas]');
+    check(localStorage.getItem('freehold.marks') === 'true' && a.board.marks, 'improved visibility saved');
+    check(localStorage.getItem('freehold.christmas') === 'true' && a.board.season.on, 'Christmas saved');
+    click('[data-marks]');
+    click('[data-christmas]');
+    check(!a.board.marks && !a.board.season.on, 'both switch off again');
+    q('.roll-stats').open = true;
+    s.act({ type: 'roll' });
+    const total = s.state.dice[0] + s.state.dice[1];
+    check(q('[data-dice].centered'), 'centered animation');
+    check(q('.dice-chart div:nth-child(' + (total - 1) + ') span').textContent === '1', 'current roll in the player panel');
+    check(q('[data-roll-count]').textContent === '1 roll', 'roll count');
+    check(q('[data-tray] canvas'), 'dice are drawn');
+    click('[data-center-dice]');
+    click('[data-key=settings] [data-close]');
+  `);
+  await sleep(1800);
+  await run("check(!q('[data-dice].centered'), 'dice return to tray')");
+  await run(`
+    const act = s.act.bind(s);
+    let sent = 0;
+    s.act = action => { if (action.type === 'bankTrade') sent++; return act(action); };
+    s.state.sub = 'main';
+    s.state.current = 0;
+    Object.assign(s.state.players[0].hand, { timber: 9, clay: 0, wool: 1, grain: 0, ore: 0 });
+    s.state.bank.ore = 0;
+    s.broadcastState();
+    click('.rcard[data-r=timber]');
+    const goods = () => [...document.querySelectorAll('[data-quick-get]')];
+    check(goods().length === 4 && !goods().some(b => b.dataset.quickGet === 'timber'), 'every other resource offered');
+    check(q('[data-quick-get=ore]').disabled, 'an empty bank pile is unavailable');
+    const { ratio } = { ratio: Number(q('.quick-trade header b').textContent.split(' ')[0]) };
+    check([2, 3, 4].includes(ratio), 'rate shown');
+    click('[data-quick-get=clay]');
+    check(sent === 1 && s.state.players[0].hand.clay === 1 && s.state.players[0].hand.timber === 9 - ratio, 'one click trades');
+    check(q('.quick-trade'), 'menu stays open for another trade');
+    click('[data-quick-get=grain]');
+    check(sent === 2 && s.state.players[0].hand.grain === 1, 'second trade');
+    click('.rcard[data-r=wool]');
+    check(goods().every(b => b.disabled) && q('.quick-trade footer').textContent.includes('more Wool'), 'shortage explained');
+    s.state.current = 1;
+    s.broadcastState();
+    check(q('.quick-trade footer').textContent.includes('your turn'), 'waits for your turn');
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    check(!q('.quick-trade') && !q('[data-key=game-menu]'), 'Escape closes only the menu');
+    s.state.current = 0;
+    s.broadcastState();
+    s.act = act;
   `);
   if (errors.length) throw new Error(errors.join('\n'));
   console.log('Bot difficulty, colors, trading, turn timer, guide, emotes, muting and affordability passed in Electron.');

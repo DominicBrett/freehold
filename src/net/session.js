@@ -11,7 +11,7 @@ import { AVATAR_COUNT } from '../ui/avatars.js';
 import { checkpoint, playableSave, restoreClocks, REJOIN_MS } from './checkpoint.js';
 
 export const APP_ID = 'freehold-hex-island-p2p-v1';
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 const BOT_NAMES = ['Bramble', 'Odessa', 'Fenwick', 'Marigold', 'Thatcher', 'Wren'];
 // Turn timer lengths in seconds; 0 means off.
 export const TURN_TIMERS = [0, 60, 90, 120];
@@ -133,7 +133,7 @@ function sanitizeAdvert(d) {
     locked: !!d.locked,
     players: Math.max(0, Math.min(6, d.players | 0)),
     max: Math.max(2, Math.min(4, d.max | 0)),
-    status: d.status === 'playing' ? 'playing' : 'open',
+    status: ['playing', 'paused'].includes(d.status) ? d.status : 'open',
   };
 }
 
@@ -167,7 +167,7 @@ function gameRoom(id) {
 }
 
 function channels(room) {
-  const names = ['seek', 'ready', 'hello', 'welcome', 'lobby', 'act', 'state', 'chat', 'emote', 'err', 'prof', 'kick', 'backup'];
+  const names = ['seek', 'ready', 'hello', 'welcome', 'lobby', 'act', 'state', 'draft', 'chat', 'emote', 'err', 'prof', 'kick', 'backup'];
   return Object.fromEntries(names.map(name => [name, action(room, name)]));
 }
 
@@ -254,6 +254,7 @@ export class HostSession extends BaseSession {
     this.lastBanter = {}; // kind -> last line said, so the same quip is not used twice running
     this.generation = 0;
     this.formerPeers = new Map();
+    this.drafting = new Set();
     this.resetClock();
   }
 
@@ -276,6 +277,8 @@ export class HostSession extends BaseSession {
   }
 
   wire() {
+    if (this.net.draft) this.listeners.push(this.net.draft[1]((d, ctx) =>
+      this.editCounter(d?.id, d?.active, this.seatOfPeer(ctx.peerId))));
     this.listeners.push(
       this.net.seek[1]((_, ctx) => this.announce(ctx.peerId)),
       this.net.ready[1]((d, ctx) => this.resolveHost(d, ctx.peerId)),
@@ -431,7 +434,7 @@ export class HostSession extends BaseSession {
       locked: this.lobby.locked,
       players: this.lobby.seats.length,
       max: this.lobby.max,
-      status: this.lobby.started ? 'playing' : 'open',
+      status: this.lobby.resuming ? 'paused' : this.lobby.started ? 'playing' : 'open',
     });
   }
 
@@ -518,6 +521,7 @@ export class HostSession extends BaseSession {
   onPeerLeave(peerId) {
     const i = this.seatOfPeer(peerId);
     if (i < 0) return;
+    this.drafting.delete(i);
     const seat = this.lobby.seats[i];
     if (this.guests[0] === seat) this.formerPeers.set(peerId, i);
     if (!this.lobby.started) {
@@ -625,6 +629,7 @@ export class HostSession extends BaseSession {
     if (this.lobby.seats.length < 2) throw new Error('You need at least 2 players (add a bot!)');
     this.lobby.started = true;
     this.formerPeers.clear();
+    this.drafting.clear();
     this.botMemos = {};
     this.resetClock();
     this.state = createGame({
@@ -648,6 +653,8 @@ export class HostSession extends BaseSession {
     if (!this.state || this.lobby.resuming) throw new RuleError('The game has not started');
     const prev = this.state;
     this.state = applyAction(this.state, seat, action, rngSecure);
+    if (prev.trade?.id !== this.state.trade?.id) this.drafting.clear();
+    else if (['counterTrade', 'respondTrade', 'setTradeOpen'].includes(action.type)) this.drafting.delete(seat);
     countEvents(this.match, this.state);
     if (this.state.phase === 'ended') {
       this.match.duration = Math.max(0, this.now() - this.startedAt);
@@ -708,15 +715,42 @@ export class HostSession extends BaseSession {
     }
   }
 
+  // Editor presence is transient. Only the proposer sees it, never the draft terms.
+  // Don't run the rules, advance the clock or reschedule bots for a UI change.
+  editCounter(id, active, seat = this.mySeat) {
+    const trade = this.state?.trade;
+    if (!trade || trade.id !== id || this.lobby.resuming || typeof active !== 'boolean' ||
+        seat === trade.from || !this.lobby.seats[seat]?.connected || this.isBotSeat(seat) ||
+        this.state.players[seat].openToTrades === false || this.drafting.has(seat) === active) return;
+    if (active) this.drafting.add(seat);
+    else this.drafting.delete(seat);
+    const proposer = this.lobby.seats[trade.from];
+    if (trade.from === this.mySeat) this.emit('draft', id, [...this.drafting]);
+    else if (proposer.peerId) this.net?.draft?.[0]({ id, seats: [...this.drafting] }, proposer.peerId);
+  }
+
+  // Bots reply one at a time. Tell a waiting player at once which will counter.
+  draftBotCounters() {
+    const trade = this.state.trade;
+    if (!trade || this.isBotSeat(trade.from)) return;
+    this.lobby.seats.forEach((_, i) => {
+      if (!this.isBotSeat(i)) return;
+      if (trade.responses[i] == null && botAction(this.state, i, {})?.type === 'counterTrade') this.drafting.add(i);
+      else this.drafting.delete(i);
+    });
+  }
+
   broadcastState() {
     if (!this.state || this.lobby.resuming) return;
+    this.draftBotCounters();
     const step = this.updateClock();
     this.scheduleRejoins();
     this.syncSuccessor();
     // Peers' clocks disagree, so send the time left rather than a deadline.
     const timer = step ? { remaining: Math.max(0, step.deadline - this.now()), total: this.lobby.turnTimer * 1000, seats: step.seats } : null;
     const viewFor = i => ({
-      ...redactFor(this.state, i), timer,
+      ...redactFor(this.state, i), timer, rolls: this.match?.rolls.slice(),
+      ...(this.state.trade?.from === i && { drafting: [...this.drafting] }),
       ...(this.state.phase === 'ended' && { match: this.match }),
     });
     this.lobby.seats.forEach((s, i) => {
@@ -852,8 +886,9 @@ export class HostSession extends BaseSession {
       }
       return;
     }
-    const quick = ['respondTrade', 'counterTrade', 'discard'].includes(next.action.type);
-    const delay = (quick ? 700 : this.state.phase === 'setup' ? 900 : 1000) * (this.botDelayScale ?? 1);
+    const { type } = next.action;
+    // Leave enough time to read that a counteroffer is on its way.
+    const delay = (type === 'counterTrade' ? 1400 : ['respondTrade', 'discard'].includes(type) ? 700 : this.state.phase === 'setup' ? 900 : 1000) * (this.botDelayScale ?? 1);
     this.botTimer = setTimeout(() => {
       this.botTimer = null;
       if (!this.state || this.state.phase === 'ended') return;
@@ -1068,6 +1103,9 @@ export class ClientSession extends BaseSession {
       this.view = cleanPlayers(d);
       this.emit('state', d);
     });
+    fromHost('draft', d => {
+      if (Array.isArray(d?.seats)) this.emit('draft', d.id, d.seats);
+    });
     fromHost('chat', d => {
       d = cleanMessage(d);
       if (!d) return;
@@ -1093,6 +1131,10 @@ export class ClientSession extends BaseSession {
     if (this.retry) return 'Reconnecting…';
     this.net?.act[0](action, this.hostPeer);
     return null;
+  }
+
+  editCounter(id, active) {
+    if (!this.retry && this.hostPeer) this.net?.draft?.[0]({ id, active }, this.hostPeer);
   }
 
   setMyProfile(p) {

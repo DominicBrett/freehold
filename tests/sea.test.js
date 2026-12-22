@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Group, MeshStandardMaterial, Texture } from 'three';
+import { Group, MeshStandardMaterial, PerspectiveCamera, Texture, Vector4 } from 'three';
 import { GEO, generateMap } from '../src/game/board.js';
 import { berth, terminal, harborOwner, portRoute, nextCall, freightPosition } from '../src/render/harbor.js';
 import { patrolPose, salvos, battle } from '../src/render/patrol.js';
 import { flightPath } from '../src/render/birds.js';
-import { Encounters, shipPose, swimPose, divert } from '../src/render/encounters.js';
+import { Encounters, shipPose, swimPose, divert, caughtTime, planKraken } from '../src/render/encounters.js';
+import { ship } from '../src/render/ship.js';
+import { kraken } from '../src/render/kraken.js';
 import { marineLife } from '../src/render/marine.js';
 
 function coastline() {
@@ -168,6 +170,68 @@ test('pods outnumber whales, stay offshore and give every ship clearance over re
     encounters.reset();
     assert.equal(encounters.update(0, seed, ports, boats), null);
   }
+});
+
+test('a rare Kraken visit catches a visible cruising merchant clear of harbors and other vessels', () => {
+  const camera = new PerspectiveCamera(40, 1280 / 760, 0.1, 200);
+  camera.position.set(0, 11.76, 9.91);
+  camera.lookAt(0, 0.26, 0.93);
+  camera.updateMatrixWorld();
+  const ports = coastline(), boats = Array.from({ length: 9 }, () => ({}));
+  const schedule = new Encounters();
+  schedule.update(0, 43, ports, boats, camera);
+  assert.ok(schedule.nextKraken >= 240);
+  schedule.nextKraken = 0;
+  const visit = schedule.update(13, 43, ports, boats, camera);
+  assert.equal(visit.kind, 'kraken');
+  assert.ok(visit.ship < 5 && schedule.nextKraken > 1200);
+  assert.equal(caughtTime(0), 0);
+  const end = shipPose(visit.ship, 13 + caughtTime(visit.length), 43, ports);
+  assert.equal(end.x, visit.x);
+  assert.equal(end.z, visit.z);
+  assert.equal(end.transfer, null);
+  for (let age = 0; age < visit.length; age += 0.25) {
+    assert.equal(schedule.update(13 + age, 43, ports, boats, camera), visit);
+    for (let i = 0; i < boats.length; i++) {
+      if (i === visit.ship) continue;
+      const p = shipPose(i, 13 + age, 43, ports);
+      assert.ok(Math.hypot(p.x - visit.x, p.z - visit.z) > 1.5);
+    }
+  }
+  assert.equal(schedule.update(25, 43, ports, boats, camera), null);
+  for (const boat of boats.slice(0, 5)) boat.sunkAt = 0;
+  assert.equal(planKraken(13, 43, ports, boats, camera), undefined);
+  schedule.reset();
+  assert.equal(schedule.visit, null);
+});
+
+test('Kraken lifts, splits and sinks a ship, then clears its geometry and whirlpool', () => {
+  const scene = new Group(), vortex = new Vector4(0, 0, 0, 0), sounds = [];
+  const show = kraken(scene, new Texture(), vortex, cue => sounds.push(cue));
+  const vessel = { ...ship('#aa4020', new MeshStandardMaterial(), 'merchant'),
+    root: new Group(), wake: { material: { opacity: 1 } } };
+  const attack = { start: 100, x: 4.2, z: -4.2, yaw: 0.6, side: -1 };
+  show(null);
+  assert.equal(scene.children.length, 0);
+  show(attack, 0, vessel);
+  const root = scene.children[0], wreck = root.children.at(-1);
+  assert.ok(root.visible && !wreck.visible);
+  show(attack, 5.55, vessel);
+  assert.ok(vessel.root.visible && vessel.boat.position.y > 0.24);
+  assert.equal(vortex.z, 1);
+  show(attack, 6.51, vessel);
+  assert.ok(!vessel.root.visible && wreck.visible && vessel.sunkAt > 105);
+  assert.ok(wreck.children[0].rotation.z < 0 && wreck.children[1].rotation.z > 0);
+  root.traverse(o => {
+    if (o.geometry) assert.ok(o.geometry.attributes.position.array.every(Number.isFinite));
+    if (o.isInstancedMesh) assert.ok(o.instanceMatrix.array.every(Number.isFinite));
+  });
+  show(attack, 10, vessel);
+  assert.ok(!wreck.visible);
+  show(null);
+  assert.ok(!root.visible && !wreck.parent);
+  assert.equal(vortex.z, 0);
+  assert.deepEqual(sounds, ['breach', 'break']);
 });
 
 test('marine rigs surface, flex, dive and clear their spray between visits', () => {

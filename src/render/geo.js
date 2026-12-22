@@ -1,19 +1,37 @@
 // Small models are built in local coordinates and batched by material.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { air } from './air.js';
 export { makeRng as makeRand } from '../game/board.js';
 
 export const TAU = 2 * Math.PI;
 export const TOP = 0.26;
 export const smooth = (a, b, v) => THREE.MathUtils.smoothstep(v, a, b);
 
+// Windows share one exact tint. The surface shader lights them after sunset.
+export const LAMP = '#ffd17b';
+const lamp = new THREE.Color(LAMP);
+
 // Reuse the granite's luminance for fine surface variation on small models.
 // Project in local space so the detail travels with each articulated part.
-export function weather(material, atlas, strength = 1) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.grainAtlas = { value: atlas };
-    shader.uniforms.grainStrength = { value: strength };
-    const vars = 'varying vec2 detailPos;\n';
+// Snow settles on faces that look up. `cover` limits it on pieces and animals,
+// where strong or very dark paint always shows through to identify the owner.
+export function weather(material, atlas, strength = 1, cover = 0.94) {
+  const previous = material.onBeforeCompile;
+  // Programs are cached by the text of this hook, which is the same for every
+  // weathered material. Include whatever it wraps.
+  material.customProgramCacheKey = () => 'weather' + previous.toString();
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    Object.assign(shader.uniforms, {
+      grainAtlas: { value: atlas },
+      grainStrength: { value: strength },
+      snowCover: { value: cover },
+      lampTint: { value: lamp },
+      settled: air.snow,
+      night: air.night,
+    });
+    const vars = 'varying vec2 detailPos; varying vec3 drift;\n';
     shader.vertexShader =
       vars +
       shader.vertexShader.replace(
@@ -22,10 +40,16 @@ export function weather(material, atlas, strength = 1) {
       #include <begin_vertex>
       detailPos=position.xz+position.y*vec2(.65,-.73);
     `,
+      ).replace(
+        '#include <project_vertex>',
+        `
+      #include <project_vertex>
+      drift=vec3((modelMatrix*vec4(transformed,1.)).xz, normalize(mat3(modelMatrix)*normal).y);
+    `,
       );
     shader.fragmentShader =
       vars +
-      'uniform sampler2D grainAtlas; uniform float grainStrength;\n' +
+      'uniform sampler2D grainAtlas; uniform vec3 lampTint; uniform float grainStrength, snowCover, settled, night;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
@@ -33,6 +57,26 @@ export function weather(material, atlas, strength = 1) {
       vec2 detail=abs(fract(detailPos*2.7)-.5);
       float mottling=texture2D(grainAtlas,vec2(.35,.025)+detail*vec2(.593,.88)).g;
       diffuseColor.rgb*=mix(1.,clamp(.66+1.38*mottling,.58,1.52),grainStrength);
+      #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+      if (settled > 0.) {
+        float bright=max(vColor.r,max(vColor.g,vColor.b)), dull=min(vColor.r,min(vColor.g,vColor.b));
+        float heraldry=snowCover > .9 ? 0. : max(smoothstep(.55,.86,(bright-dull)/max(bright,.001)),1.-smoothstep(.02,.07,bright));
+        vec2 patchUV=abs(fract(drift.xy*.83)-.5);
+        float clump=texture2D(grainAtlas,vec2(.026,.53)+patchUV*vec2(.54,.88)).g+.7*mottling;
+        float bank=smoothstep(0.,.21,drift.z*.72+clump*.62-mix(1.34,.63,settled));
+        bank*=snowCover*(1.-.86*heraldry);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.87,.96)*(.9+.42*mottling),bank);
+      }
+      #endif
+    `,
+      ).replace(
+        '#include <emissivemap_fragment>',
+        `
+      #include <emissivemap_fragment>
+      #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+      vec3 pane=abs(vColor.rgb-lampTint);
+      totalEmissiveRadiance+=vec3(3.4,1.52,.38)*night*(1.-step(.012,pane.r+pane.g+pane.b));
+      #endif
     `,
       );
   };
@@ -73,31 +117,6 @@ export const round = (c, x, y, z, w, h, d, n = 10) =>
     .translate(x, y, z);
 export const column = (c, x, y, z, top, bottom, h, n = 12) =>
   paint(new THREE.CylinderGeometry(top, bottom, h, n), c).translate(x, y, z);
-
-// A curved cloth panel with a stitched lower edge. Use a second phase as a
-// morph target on the ships so the fly end ripples while the hoist stays put.
-export function pennant(color, width, height, phase = 0) {
-  const cloth = new THREE.PlaneGeometry(1, 1, 18, 8);
-  const p = cloth.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const u = p.getX(i) + 0.5,
-      v = p.getY(i);
-    const wave = Math.sin(8 * u + phase);
-    p.setXYZ(
-      i,
-      u * width,
-      height * (v * (1 - 0.36 * u) + u * (0.12 + wave * 0.06)),
-      u * height * (0.26 * wave + 0.09 * v),
-    );
-  }
-  cloth.computeVertexNormals();
-  const result = paint(cloth, color);
-  const colors = result.attributes.color;
-  for (let i = 0; i < colors.count; i++) {
-    if (Math.floor(i / (18 * 6)) === 6) colors.setXYZ(i, 1, 0.78, 0.36);
-  }
-  return result;
-}
 
 export function beam(color, start, end, r, tip = r, n = 6) {
   const a = new THREE.Vector3(...start),

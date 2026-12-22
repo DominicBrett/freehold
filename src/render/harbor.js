@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GEO } from '../game/board.js';
-import { box, beam, column, model, smooth, TAU, pennant } from './geo.js';
+import { box, beam, column, round, model, smooth, TAU } from './geo.js';
+import { WIND } from './air.js';
+import { ANCHOR, flag as hoist, flagCloth, flagMaterial } from './flag.js';
 import { crate, barrel } from './cargo.js';
 
 const BERTH = 0.448;
@@ -36,7 +38,8 @@ export function terminal(group, mat, edge, dock) {
     beam(oak, [0.153, 0.36, -0.038], [-0.033, 0.559, -0.038], 0.014),
     column(steel, 0.153, 0.237, -0.038, 0.042, 0.05, 0.055),
     box(steel, 0.153, 0.535, -0.038, 0.047, 0.017, 0.047),
-    beam(oak, [0.153, 0.565, -0.038], [0.153, 0.749, -0.038], 0.008),
+    beam(oak, [0.153, 0.565, -0.038], [0.153, 0.846, -0.038], 0.0085, 0.006, 10),
+    round(brass, 0.153, 0.853, -0.038, 0.0125, 0.0125, 0.0125, 12),
     beam(steel, [-0.072, 0.58, -0.038], [0.153, 0.68, -0.038], 0.003),
     crate(0.09).translate(-0.106, 0.212, -0.118),
     crate(0.073).translate(-0.112, 0.303, -0.108),
@@ -56,10 +59,10 @@ export function terminal(group, mat, edge, dock) {
   );
   arm.position.set(0.153, 0, -0.038);
   root.add(arm);
-  const flag = model(
-    [pennant('#fff', -0.17, 0.068).translate(0.153, 0.71, -0.038)],
-    new THREE.MeshStandardMaterial({ color: '#ffffff', side: THREE.DoubleSide, vertexColors: true }),
-  );
+  // The cloth hangs from its own mast, turned to stream with the sea breeze.
+  const flag = hoist(flagCloth('#ffffff', 0.196, 0.122, ANCHOR), flagMaterial());
+  flag.position.set(0.153, 0.776, -0.038);
+  flag.rotation.y = dock.ang - Math.atan2(WIND.z, WIND.x);
   root.add(flag);
   const trolley = model(
     [box(steel, 0, 0.562, -0.037, 0.042, 0.052, 0.13), beam(brass, [0, 0.566, -0.034], [0, 0.566, 0.034], 0.014)],

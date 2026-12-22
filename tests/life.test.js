@@ -5,8 +5,9 @@ import { GEO, edgeBetween, generateMap, makeRng } from '../src/game/board.js';
 import { applyAction, createGame, redactFor } from '../src/game/rules.js';
 import { Wildlife, huntingGrounds } from '../src/render/life.js';
 import { Traders, tradeRoutes, roadPoint } from '../src/render/trade.js';
-import { highway } from '../src/render/pieces.js';
+import { highway } from '../src/render/roads.js';
 import { TOP } from '../src/render/geo.js';
+import { Game } from './harness/game.js';
 
 const roadsFor = (ids) => Object.fromEntries(ids.map((id) => [id, 0]));
 const cities = (...ids) => Object.fromEntries(ids.map((id, i) => [id, { type: 'city', owner: i % 3 }]));
@@ -185,6 +186,80 @@ test('a fork alternates service without sending two convoys down a shared road',
   assert.equal(seen.size, traders.routes.length);
   traders.reset();
   assert.equal(traders.group.children.length, 0);
+});
+
+test('a route crossing two staggered services gets a turn once both roads clear', () => {
+  const traders = new Traders(new Group());
+  const state = { roads: roadsFor([0, 8, 7, 13, 9, 10, 14, 6]), buildings: cities(0, 6, 12, 13) };
+  traders.sync(state);
+  assert.equal(traders.trips.length, 2);
+  assert.equal(traders.routes.length, 3);
+  const seen = new Set();
+  for (let i = 0; i < 20; i++) {
+    for (const t of traders.trips) seen.add(t.key);
+    const roads = traders.trips.flatMap(t => t.route.edges);
+    assert.equal(new Set(roads).size, roads.length);
+    traders.trips[0].distance = 100;
+    traders.update(0.05);
+  }
+  assert.equal(seen.size, 3);
+  traders.reset();
+});
+
+test('both sides of an occupied ring carry traffic', () => {
+  const ring = GEO.hexes[9], traders = new Traders(new Group());
+  traders.sync({ roads: roadsFor(ring.edges), buildings: cities(ring.vertices[0], ring.vertices[3]) });
+  assert.equal(traders.trips.length, 2);
+  assert.deepEqual(new Set(traders.trips.flatMap(t => t.route.edges)), new Set(ring.edges));
+  traders.reset();
+});
+
+test('every connected town in a finished game sees a convoy within three minutes', () => {
+  // Late games whose long, overlapping services used to starve whole towns.
+  for (const seed of [2, 4, 7, 9]) {
+    const game = new Game({ players: 4, seed, startingPlayer: seed % 4 });
+    game.runBots({ maxSteps: 20000 });
+    const { roads, buildings } = game.state;
+    const waiting = new Set();
+    for (const town of Object.keys(buildings).map(Number)) {
+      const seen = new Set([town]);
+      for (const v of seen) {
+        for (const id of GEO.vertices[v].edges) {
+          if (roads[id] != null) seen.add(GEO.edges[id].a === v ? GEO.edges[id].b : GEO.edges[id].a);
+        }
+      }
+      if ([...seen].some(v => v !== town && buildings[v])) waiting.add(town);
+    }
+    const traders = new Traders(new Group());
+    traders.sync({ roads, buildings });
+    for (let t = 0; t < 180 && waiting.size; t += 0.25) {
+      const busy = traders.trips.flatMap(trip => trip.route.edges);
+      assert.equal(new Set(busy).size, busy.length);
+      for (const { path } of traders.trips) for (const v of path) waiting.delete(v);
+      traders.update(0.25);
+    }
+    assert.deepEqual([...waiting], [], `seed ${seed}`);
+    traders.reset();
+  }
+});
+
+test('a caravan finishes its journey when new roads change the services around it', () => {
+  const state = { roads: roadsFor(roadIds.slice(0, 5)), buildings: cities(chain[0], chain[5]) };
+  const traders = new Traders(new Group());
+  traders.sync(state);
+  const [trip] = traders.trips;
+  traders.update(1);
+  const { distance } = trip;
+  // Extending the road replaces the short service with a longer one.
+  const longer = { roads: roadsFor(roadIds), buildings: cities(chain[0], chain[5], chain[8]) };
+  traders.sync(longer);
+  assert.ok(!traders.routes.some(r => r.key === trip.key));
+  // Compare identity directly. A failed assert.equal would print the whole scene graph.
+  assert.ok(traders.trips[0] === trip, 'the running caravan was replaced');
+  assert.equal(trip.distance, distance);
+  for (let i = 0; i < 2000 && traders.trips[0].key === trip.key && traders.trips[0].distance >= distance; i++) traders.update(0.05);
+  assert.ok(traders.trips.every(t => traders.routes.includes(t.route)));
+  traders.reset();
 });
 
 test('only forest edges adjoining pasture can start a hunt', () => {

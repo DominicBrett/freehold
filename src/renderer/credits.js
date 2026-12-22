@@ -1,4 +1,4 @@
-import { TRACKS } from '../audio/soundtrack.js';
+import { FESTIVE, TRACKS } from '../audio/soundtrack.js';
 import { crest } from '../ui/icons.js';
 import { esc } from './markup.js';
 import notices from './moderation-notices.txt';
@@ -16,7 +16,6 @@ export function credits() {
         <h3>Soundtrack</h3>
         <p>Music by ${link(library, 'Scott Buckley')} · ${link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}</p>
         <ol>${TRACKS.map(([slug, name]) => `<li>${link(library + slug + '/', name + (slug.endsWith('2023') ? ' (2023 Remaster)' : ''))}</li>`).join('')}</ol>
-        <small>Trimmed, levelled and converted to Ogg Opus for the in-game mix.</small>
       </section>
       <section>
         <h3>Sound design</h3>
@@ -28,6 +27,12 @@ export function credits() {
         <p>Island illustration, portraits, textures and emotes created with OpenAI image generation.</p>
         <small>Three.js · Electron · Trystero · Obscenity · esbuild</small>
         <details><summary>Chat filter licences</summary><pre>${esc(notices)}</pre></details>
+      </section>
+      <section class="festive">
+        <h3>Christmas soundtrack</h3>
+        <ol>${FESTIVE.filter(([slug]) => !TRACKS.some(track => track[0] === slug)).map(([slug, name, by]) =>
+          `<li>${link(by?.url ?? library + slug + '/', name)}<small>${by ? `${by.name} · ${by.licence}` : 'Scott Buckley · CC BY 4.0'}</small></li>`).join('')}</ol>
+        <small>All music is trimmed, levelled and converted to Ogg Opus for the in-game mix. The U.S. Air Force does not endorse FREEHOLD.</small>
       </section>
     </div>
     <div class="actions"><button class="btn" data-close>Back</button></div>`;

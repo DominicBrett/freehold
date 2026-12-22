@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GEO } from '../game/board.js';
 import { publicVP } from '../game/rules.js';
 import { TAU, smooth, beam, round, paint, model, makeRand } from './geo.js';
-import { quadruped } from './animals.js';
+import { quadruped, startled, animalHit, FRIGHT } from './animals.js';
+import { dressUp } from './jumpers.js';
 
 export function huntingGrounds(board) {
   return GEO.hexes.flatMap((h) =>
@@ -82,6 +83,7 @@ export class Wildlife {
     this.bones = bones();
     group.add(this.bear.root, this.bones);
     this.lambsUnlocked = false;
+    this.outfits = [dressUp(this.bear, 'bear', 'santa', this.mat)];
     const adult = quadruped('sheep', this.mat),
       lamb = quadruped('lamb', this.mat);
     for (const h of GEO.hexes) {
@@ -102,13 +104,95 @@ export class Wildlife {
           phase: this.random() * TAU,
           step: this.random() * TAU,
           absent: 0,
+          fright: null,
         };
+        // Santa for the ewes, elves for the lambs, and an elf or two among the
+        // grown-ups so both appear from the first turn.
+        const elf = young ? i !== 6 : i % 3 === 1;
+        this.outfits.push(dressUp(rig, young ? 'lamb' : 'sheep', elf ? 'elf' : 'santa', this.mat));
         this.place(sheep, flock, 0);
         rig.root.visible = !young;
         group.add(rig.root);
         flock.push(sheep);
       }
     }
+  }
+
+  // Christmas jumpers and hats for every flock, and for the bear.
+  dress(on) {
+    for (const wear of this.outfits) wear(on);
+  }
+
+  // The closest animal under a ray that is free to react.
+  pick(ray) {
+    let hit = null;
+    for (const flock of this.herds.values())
+      for (const a of flock) {
+        if (!a.root.visible || a.fallen || a.grow > 0.3 || a === this.hunt?.prey) continue;
+        const depth = animalHit(ray, a.root, a.scale);
+        if (depth < (hit?.depth ?? Infinity)) hit = { depth, animal: a, flock };
+      }
+    return hit;
+  }
+
+  // Spring straight up, then bolt away from whatever caused it.
+  startle({ animal: a, flock }, dx, dz) {
+    if (a.fright != null && a.fright < 0.45) return;
+    a.fright = 0;
+    a.landed = false;
+    a.panic = 1.5;
+    a.scare = { x: a.x - dx * 0.4, z: a.z - dz * 0.4 };
+    a.swerve = this.random() < 0.5 ? -1 : 1;
+    for (const b of flock) {
+      // The nearest neighbours flinch a moment later.
+      if (b === a || !b.root.visible || b.fallen || b.fright != null) continue;
+      const gap = Math.hypot(a.x - b.x, a.z - b.z);
+      if (gap < 0.3) Object.assign(b, { fright: -0.09 - gap * 0.7, mild: true, landed: false, swerve: a.swerve });
+    }
+  }
+
+  // Runs in place of the ordinary walk while the hooves are off the ground.
+  jump(a, t, dt) {
+    a.fright += dt;
+    if (a.fright <= 0) return false;
+    const { lift, pitch, stretch, tuck, air } = startled(a.fright);
+    const force = a.mild ? 0.42 : 1;
+    if (a.fright >= FRIGHT) {
+      a.fright = null;
+      a.root.rotation.z = 0;
+      a.root.scale.setScalar(a.scale);
+      if (!a.mild) {
+        a.target = this.patch(a, this.herds.get(a.id), a.scare);
+        a.skip = true;
+        a.timeout = 1.7;
+      }
+      a.mild = false;
+      return false;
+    }
+    if (air) {
+      a.angle += a.swerve * dt * 2.3 * force;
+      a.x += Math.cos(a.angle) * dt * 0.12 * force;
+      a.z += Math.sin(a.angle) * dt * 0.12 * force;
+      keepInside(a, a.id);
+    }
+    const h = GEO.hexes[a.id];
+    const ground = this.surfaces[a.id].height(a.x, a.z);
+    if (!a.landed && a.fright > 0.435) {
+      a.landed = true;
+      if (!a.mild) this.onLand?.(h.x + a.x, ground, h.y + a.z);
+    }
+    a.graze = 0;
+    a.speed = 0;
+    // Legs shoot out stiffly on the way up and gather for the landing.
+    a.pose(a.step, 0.95 * tuck * force, -0.34 * force * Math.min(1, a.fright * 9), {
+      time: t + a.phase, look: 0.5 * a.swerve * tuck, run: 1, fold: 0.52 * tuck * force,
+    });
+    a.root.rotation.y = -a.angle;
+    a.root.rotation.z = pitch * force;
+    a.root.position.set(h.x + a.x, ground + lift * (a.young ? 0.115 : 0.132) * force, h.y + a.z);
+    const s = a.scale, k = 1 + (stretch - 1) * force;
+    a.root.scale.set(s / Math.sqrt(k), s * k, s / Math.sqrt(k));
+    return true;
   }
 
   // Score is public to all seats. Keep the lambs if an award later changes hands.
@@ -131,6 +215,8 @@ export class Wildlife {
         if (sheep.young) sheep.root.visible = false;
         else if (sheep.absent || sheep.fallen) this.place(sheep, flock, 0);
         sheep.fleeing = false;
+        if (sheep.fright != null) sheep.root.rotation.z = 0;
+        sheep.fright = null;
       }
   }
 
@@ -388,7 +474,11 @@ export class Wildlife {
           if (a.absent <= 0) this.place(a, flock, 1);
           continue;
         }
-        if (a === hunt?.prey && hunt.elapsed >= 3.58) continue;
+        if (a === hunt?.prey && hunt.elapsed >= 3.58) {
+          a.fright = null;
+          continue;
+        }
+        if (a.fright != null && this.jump(a, t, dt)) continue;
         this.wander(a, flock, t, dt, threat);
       }
     }

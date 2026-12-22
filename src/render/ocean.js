@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeRand, smooth } from './geo.js';
+import { air } from './air.js';
 
 // A periodic height field, its two derivatives, and a network of caustics.
 // Reuse the same mipmapped texture for several wave scales and directions.
@@ -73,7 +74,9 @@ export function ocean(coast, time) {
       ...THREE.UniformsUtils.merge([THREE.UniformsLib.lights, THREE.UniformsLib.fog]),
       uWaves: { value: waveMap() },
       uCoast: { value: radius },
+      uMaelstrom: { value: new THREE.Vector4(0, 0, 0, 0) },
       uTime: time,
+      settled: air.snow, night: air.night, flash: air.flash, flashTint: air.flashTint,
     },
     vertexShader: /* glsl */ `
       #include <common>
@@ -108,6 +111,9 @@ export function ocean(coast, time) {
       #include <fog_pars_fragment>
       uniform float uTime;
       uniform sampler2D uWaves, uCoast;
+      uniform vec4 uMaelstrom, flash[3];
+      uniform vec3 flashTint[3];
+      uniform float settled, night;
       varying vec3 sea;
       varying vec2 slope;
       void main() {
@@ -149,13 +155,65 @@ export function ocean(coast, time) {
         foam *= .36 + .68*smoothstep(.22,.81,bubbles.b+.36*bubbles.a);
         foam += smoothstep(.84,.97,shimmer)*.42;
         water = mix(water,vec3(.88,1.04,1.03),min(1.,foam));
+        float ice = 0.;
+        if (settled > 0.) {
+          // A colder, greyer sea. Pancake ice packs against the shore and
+          // breaks into loose rafts further out, riding the same swell.
+          water *= mix(vec3(1.), vec3(.76,.85,1.02), settled);
+          vec2 float0 = p + tilt * .05 + vec2(.05*sin(t*.31), .05*cos(t*.27));
+          vec4 plates = texture2D(uWaves, float0*.36);
+          vec4 shards = texture2D(uWaves, turn*float0*.93 + .37);
+          float pack = 1.42 - 1.08*shore + .75*(swell.b-.5) + .8*(texture2D(uWaves,p*.071).b-.5);
+          float body = (1.-smoothstep(.02,.3,plates.a));
+          float bits = (1.-smoothstep(.02,.24,shards.a));
+          ice = max(body*smoothstep(.62,.95,pack + .3*plates.b), bits*smoothstep(.34,.62,pack + .22*shards.b)*.92);
+          ice *= smoothstep(.35,1.,settled) * smoothstep(.02,.12,shore+.04);
+          vec3 slab = mix(vec3(.52,.69,.83), vec3(.9,.95,1.), smoothstep(.3,.75, .5*fine.b + .5*shards.b));
+          water = mix(water, slab*(.82+.3*shimmer), ice);
+        }
+        // Pull the existing chop into a vortex, with a dark core, streaks
+        // of phosphorescence and two broken wave fronts after the hull snaps.
+        if (uMaelstrom.z > 0.) {
+          vec2 q = p - uMaelstrom.xy;
+          float r = length(q);
+          if (r < 2.) {
+            float age = uMaelstrom.w, pull = uMaelstrom.z;
+            float a = atan(q.y, q.x) + r * 4.7 - age * 2.2;
+            float eddy = r + .035 * sin(a*4.) + .115 * (fine.b-.5);
+            float spiral = sin(a*3. + 1.5*chop.b + .53*fine.b) * .5 + .5;
+            float crest = smoothstep(.52,1.,spiral) * smoothstep(.21,.91,eddy);
+            float wake = 0.;
+            for(int i=0;i<2;++i) {
+              float front = (age - 5.86 - .46*float(i)) * .92;
+              wake += smoothstep(.2,.46,front) * (1.-smoothstep(.02,.16,abs(eddy-front)));
+            }
+            float fizz = smoothstep(.32,.8,bubbles.b+.29*chop.a+.13*fine.a);
+            vec3 deep = mix(vec3(.006,.012,.051),vec3(.01,.36,.36),smoothstep(.28,1.52,eddy));
+            deep += vec3(.06,.88,.69) * (.09+crest) * (.34+.81*fizz);
+            deep += vec3(.8,1.,1.) * fizz * (crest*.73 + wake);
+            float froth = smoothstep(.51,.89, bubbles.b + .33 * lace + .24 * bubbles.a);
+            deep += vec3(.41,.76,.83) * froth * smoothstep(.31,.65,eddy) * (1.-smoothstep(.81,1.22,eddy));
+            water = mix(water,deep,pull * (1.-smoothstep(1.,1.92,eddy)));
+          }
+        }
         float fresnel = pow(1.-saturate(dot(eye,n)),4.);
         vec3 reflection = mix(vec3(.24,.48,.77),vec3(.93,.89,.75),saturate(.85-reflect(-eye,n).y));
-        water = mix(water,reflection,.019+.83*fresnel);
+        reflection = mix(reflection, vec3(.62,.68,.8), .7*settled);
+        water = mix(water,reflection,(.019+.83*fresnel)*(1.-.85*ice));
         water *= mix(vec3(.26,.48,.53),vec3(1.),shadow);
         vec3 halfVec = normalize(eye + normalize(vec3(-.60,.88,-.58)));
         float glint = max(0.,dot(halfVec,n));
-        water += vec3(1.,.84,.57) * shadow * (.069*pow(glint,70.) + 1.94*pow(glint,1024.));
+        // Moonlight takes over the glitter path after dark.
+        water *= mix(vec3(1.), vec3(.062,.092,.2), night);
+        water += mix(vec3(1.,.84,.57), vec3(.42,.55,.9)*.1, night) * shadow * (1.-.9*ice) * (.069*pow(glint,70.) + 1.94*pow(glint,1024.));
+        // Bursts overhead smear across the waves and light the water below.
+        for (int i=0; i<3; i++) {
+          if (flash[i].w < .004) continue;
+          vec3 ray = flash[i].xyz - sea;
+          float gap = length(ray);
+          float shine = max(0., dot(normalize(ray/gap + eye), normalize(vec3(n.x*1.7,n.y,n.z*1.7))));
+          water += flashTint[i] * flash[i].w * (.5*pow(shine,34.) + 1.5*pow(shine,240.) + .085*max(0.,n.y)) / (1. + .1*gap*gap);
+        }
         gl_FragColor = vec4(water,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

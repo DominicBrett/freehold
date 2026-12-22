@@ -1,6 +1,7 @@
 // Electron main process for FREEHOLD.
 const { app, BrowserWindow, Menu, shell, ipcMain, screen } = require('electron');
 const path = require('path');
+require('./updates.cjs');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.setAppUserModelId('com.freehold.game');

@@ -60,6 +60,10 @@ app.whenReady().then(async () => {
     await a.play('reject');
     await until(() => effectAudible() && a.duck.gain.value < 0.8, 'No rejection or music duck');
     await until(() => a.duck.gain.value > 0.97, 'Music did not recover');
+    await until(() => !effectAudible(), 'Rejection did not finish');
+    a.kraken('breach');
+    await until(effectAudible, 'No Kraken breach');
+    a.kraken('break');
     const titles = new Set([title()]);
     opening.currentTime = opening.duration - 4;
     await until(() => music.current.media !== opening, 'Missing automatic transition');
@@ -74,13 +78,37 @@ app.whenReady().then(async () => {
     await until(() => music.current.media.currentTime > 0 && music.players.filter(p => !p.media.paused).length === 1,
       'Playback did not settle after skipping into the next cycle');
     check(!music.failures && musicAudible(), 'Playlist restart failed');
+    // Christmas swaps in its own programme and gives the usual one back.
+    const list = () => [music.file, ...music.queue.map(t => t[0])];
+    q('[data-christmas]').click();
+    check(music.file === 'christmas-overture' && title() === 'Christmas Overture', 'Christmas soundtrack did not start');
+    const carols = new Set();
+    for (let i = 0; i < 12; i++) {
+      const media = music.current.media;
+      await until(() => media.duration > 60 && media.currentTime > 0, 'Cannot stream ' + title());
+      check(!carols.has(music.file) && q('[data-track-credit]').textContent.includes(music.credit.name), 'Wrong credit for ' + title());
+      carols.add(music.file);
+      if (i < 11) next.click();
+    }
+    check(carols.has('o-holy-night') && carols.has('winter-waltz') && !music.failures, 'Christmas programme incomplete');
+    q('[data-christmas]').click();
+    check(!list().includes('christmas-overture') && list().includes('into-the-wilds'), 'Usual soundtrack did not return');
+    // The film on the title screen has music of its own.
+    q('[data-close]').click();
+    q('[data-act=news]').click();
+    const film = q('[data-key=news] video');
+    await until(() => film.duration > 60 && film.videoWidth === 1920 && film.currentTime > 0, 'Film does not play');
+    await until(() => music.players.every(p => p.media.paused), 'Soundtrack plays over the film');
+    q('[data-key=news] [data-close]').click();
+    await until(() => !music.current.media.paused && musicAudible(), 'Soundtrack did not return after the film');
+    check(film.paused, 'Film kept playing after closing');
     a.setShore(1);
     await until(() => a.shore.currentTime > 0 && effectAudible(), 'Coastal ambience silent');
     a.set('sfxOn', false);
     await until(() => !effectAudible(), 'Effects mute failed');
     check(!music.current.media.paused, 'Effects mute interrupted music');
     a.setShore(0);
-    return titles.size + ' streaming tracks, surf and ' + effects.length + ' stereo effects passed in Electron.';
+    return titles.size + ' streaming tracks, ' + carols.size + ' for Christmas, surf and ' + effects.length + ' stereo effects passed in Electron.';
   })()`);
   console.log(result);
   win.destroy();

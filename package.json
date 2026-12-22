@@ -28,6 +28,11 @@
     "appId": "com.freehold.game",
     "productName": "FREEHOLD",
     "copyright": "FREEHOLD",
+    "publish": {
+      "provider": "github",
+      "owner": "DominicBrett",
+      "repo": "freehold"
+    },
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -39,6 +44,7 @@
       "dist/art/*.png",
       "dist/art/*.svg",
       "dist/audio/**/*",
+      "dist/video/*",
       "src/main/**/*",
       "build/icon.png",
       "package.json"
@@ -74,5 +80,8 @@
     "portable": {
       "artifactName": "FREEHOLD-Portable-${version}.exe"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

@@ -56,7 +56,7 @@ class AudioEngine {
     this.duck.connect(this.musicBus).connect(this.master);
     this.sfxBus.connect(this.master);
     this.applySettings(true);
-    this.soundtrack = new Soundtrack(ctx, this.duck, () => this.onTrackChange?.());
+    this.soundtrack = new Soundtrack(ctx, this.duck, () => this.onTrackChange?.(), this.festive);
 
     // Only the short effects are decoded up front, so a roll or placement starts immediately.
     for (const name of CUES) {
@@ -100,6 +100,24 @@ class AudioEngine {
     level(this.sfxBus, s.sfxOn ? s.sfx : 0);
   }
 
+  // Make way for a film with music of its own.
+  hush(on) {
+    if (!this.ctx) return;
+    if (on) {
+      this.musicBus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+      this.soundtrack.pause();
+    } else {
+      this.applySettings();
+      this.startMusic();
+    }
+  }
+
+  // Christmas brings its own soundtrack.
+  setFestive(on) {
+    this.festive = on;
+    this.soundtrack?.setFestive(on);
+  }
+
   startMusic() {
     if (this.settings.musicOn && this.ensure()) this.soundtrack.start();
   }
@@ -119,6 +137,66 @@ class AudioEngine {
     clearTimeout(this.shoreTimer);
     if (!level) this.shoreTimer = setTimeout(() => this.shore.pause(), 3000);
     else if (this.shore.paused) this.shore.play().catch(error => console.warn('Unable to play surf', error));
+  }
+
+  // Returns a function that adds one swept tone or band of filtered noise.
+  synth() {
+    if (!this.settings.sfxOn || !this.settings.sfx || !this.ctx) return null;
+    const ctx = this.ctx, start = ctx.currentTime;
+    if (!this.noise) {
+      this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+      const samples = this.noise.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    }
+    const { noise } = this;
+    return (delay, duration, from, to, volume, attack, type) => {
+      const t = start + delay;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(volume, t + attack);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+      env.connect(this.sfxBus);
+      const source = type ? ctx.createBufferSource() : ctx.createOscillator();
+      const filter = type ? ctx.createBiquadFilter() : source;
+      if (type) {
+        source.buffer = noise;
+        filter.type = type;
+        source.connect(filter);
+      }
+      filter.frequency.setValueAtTime(from, t);
+      filter.frequency.exponentialRampToValueAtTime(to, t + duration);
+      filter.connect(env);
+      source.start(t);
+      source.stop(t + duration);
+    };
+  }
+
+  // Leaves brushing past each other, a load of snow landing, or hooves.
+  nudge(kind) {
+    const layer = this.synth();
+    if (!layer) return;
+    if (kind === 'tree' || kind === 'snow') {
+      for (const [delay, volume] of [[0, 0.15], [0.13, 0.1], [0.29, 0.06]])
+        layer(delay, 0.24, 3300 + Math.random() * 900, 1500, volume, 0.035, 'bandpass');
+      if (kind === 'snow') layer(0.24, 0.6, 520, 110, 0.5, 0.05, 'lowpass');
+      return;
+    }
+    const weight = kind === 'cattle' ? 1 : 0.6;
+    for (const delay of [0.02, 0.44, 0.49]) layer(delay, 0.15, 260, 70, 0.75 * weight, 0.004, 'lowpass');
+  }
+
+  // Layer a falling low rumble with filtered surf. Short, uneven impulses
+  // add the cracks of the mast and planking on the second beat.
+  kraken(cue) {
+    const layer = this.synth();
+    if (!layer) return;
+    const impact = cue === 'break';
+    layer(0, 2.85, impact ? 107 : 73, 31, 0.19, impact ? 0.02 : 0.62);
+    layer(0, 2.85, 370, 92, 0.95, impact ? 0.025 : 0.54, 'lowpass');
+    layer(0.23, 2.74, 1850, 442, 0.21, 0.56, 'bandpass');
+    if (impact) for (const delay of [0, 0.07, 0.11, 0.25, 0.4]) {
+      layer(delay, 0.37, 810 + Math.random() * 1690, 163, 0.32, 0.003, 'bandpass');
+    }
   }
 
   async play(name, delay = 0) {

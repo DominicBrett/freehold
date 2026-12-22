@@ -2,6 +2,10 @@
 
 An original peer-to-peer hex-island trading and building game for Windows. You settle a randomized island and trade with rivals, racing to be the first to reach 10 victory points.
 
+[![Watch what’s new](src/renderer/video/whats-new.jpg)](src/renderer/video/whats-new.mp4)
+
+**[▶ Watch what’s new](src/renderer/video/whats-new.mp4)** or select **What’s new** on the title screen.
+
 ## Download and play (Windows)
 
 **[⬇ Download FREEHOLD for Windows](https://github.com/DominicBrett/freehold/releases/latest/download/FREEHOLD-Setup-1.3.0.exe)**
@@ -19,6 +23,12 @@ You don't need anything else installed. Steps:
 instead. It's a single file that runs when you double-click it. The first start takes a few seconds.
 
 All versions are on the [Releases page](https://github.com/DominicBrett/freehold/releases).
+
+### Updates
+
+FREEHOLD checks GitHub for a new release on the title screen and before you play online. Choose **Update now** to download and install it in the game. If you choose **Not now**, a notice stays in the bottom left until you update, and the popup returns when a newer version is out.
+
+Online play needs the latest version and a working connection to GitHub. Bots, the tutorial and everything else work without either. A game in progress is never interrupted, and you can always rejoin a live one. The portable edition opens the new download in your browser. Version 1.3.0 and earlier can't update themselves, so download the installer once.
 
 ### Playing with friends
 
@@ -66,16 +76,21 @@ In an online lobby, the host can add a bot and choose its level beside its name.
 ### Exploring the island
 
 - FREEHOLD starts in fullscreen. Use **F11** or the **Fullscreen** switch in Settings to play in a window.
+- Choose **Pause rotation** in the lobby to inspect the map. **Resume rotation** starts it spinning again. This preference stays on your device.
+- In **Settings**, turn on **Roll dice in the center** to see the animation in the middle of the screen. The result then returns to the corner. Expand **Roll distribution** at the bottom of the player panel for the current table’s rolls. **Stats** in the main menu has totals across completed games.
 - **Esc** cancels a placement, closes a dialog, or opens the game menu. The match continues while the menu is open.
 - Gray actions are unavailable. A red ring marks each missing resource and the gold tabs show your remaining pieces. **Develop** shows how many cards are left in the shared deck. Hover over an action for the exact cost and reason.
-- Press **T** to trade. The bank keeps your selection for repeat exchanges while supplies last. Under **Players**, send an offer, select a reply to review it and confirm one deal. On another player's turn, use **Counteroffer** to edit either side of their proposal. Bots can negotiate too.
+- Press **T** to trade. The bank keeps your selection for repeat exchanges while supplies last. Under **Players**, send an offer, select a reply to review it and confirm one deal. Press **Y** to accept an incoming offer or **N** to decline or withdraw. Choose **Counteroffer** to edit either side. The proposer sees **Drafting counter…** while you edit. Bots preparing a counteroffer show the same status. Your terms stay private until you send them.
 - Read **You give** and **You receive** from your side of the deal. If someone declines your counteroffer, a notice appears above the board and the decision stays in Activity.
 - Each match starts with **Open to trades** enabled. Switch it off below the player list to withdraw your reply and silence incoming offers. You can still use the bank and make your own offers on your turn.
 - Choose the smiley to send a painted sheep emote. Click the speaker beside a player or bot to mute them, or the speech bubble beside Chat to mute the whole table. These choices last for the session.
 - **Settings → Disable chat and emotes** hides chat and reactions in lobbies and games on this device. Trades, Activity and connection notices remain available. An offline English filter checks messages and names. Bots use a neutral name if a previous save or peer supplies a blocked one.
 - Hover over a resource to see your hand, the bank supply and your best exchange rate. Collapse Activity and Chat with the arrow, or press **Enter** to open chat.
 - **W A S D** or the arrow keys move the camera around the island. Drag with the left mouse button to rotate, drag with the right to pan, and scroll to zoom. **Home** returns to the overview.
+- Turn on **Settings → Improved visibility** for large symbols at a distance: gold crowns for cities, brass houses for settlements and a red hood for the Robber. It is off by default. Only the occupied tile stops producing. Buildings on its corners can still collect from their other tiles.
 - Press **H** or select the eye button for a scenic view without the HUD or tile labels. Press **H** again or **Esc** to return. The HUD also returns when your turn begins.
+- Click one of your resources in the bottom left to see what the bank gives for it, then click a resource to trade at once. The menu stays open for repeat trades.
+- Click a tree to make it sway, or an animal to make it jump. Snowy trees drop their snow and slowly gather more.
 - Hover over a marked settlement site to preview the neighboring resources, production numbers and harbor rate.
 - **High** graphics use soft shadows. On compatible GPUs they also add contact shadows, a glow around bright light, and distance haze. When you zoom in, the distant background softens. **Settings → Performance** skips those effects and limits the resolution on high-density screens.
 
@@ -85,13 +100,15 @@ In an online lobby, the host can add a bot and choose its level beside its name.
 - **Bots** can fill seats, or you can practice offline against 1–3 bots. They take an unused blue, red, orange or black set of pieces. You can choose your own colour in your profile.
 - **Maps** are randomized from the standard 19-tile set. 6s and 8s are never adjacent, and there are 9 harbors (four 3:1 and five 2:1).
 - **Players** each get a unique portrait (16 to choose from) and colour, plus emotes and chat.
+- **Christmas.** Turn on **Settings → Christmas** and snow drifts down, settles and slowly whitens the island. Fairy lights glow in the trees, the flocks, the cattle and even the bear put on Santa and elf jumpers, Father Christmas takes the reins of the cart, and a soundtrack of orchestral carols replaces the usual score. Terrain stays easy to tell apart. The setting only affects your own screen.
 - **Audio.** Twelve orchestral pieces by [Scott Buckley](https://www.scottbuckley.com.au/) play offline and crossfade over the island. See the current title or skip ahead in **Settings → Audio**. The master, music and effects sliders control the mix. Music and effects have separate switches, and the HUD has a quick mute button. [Track list, credits and licences](src/audio/assets/CREDITS.md).
-- **Terrain and weather.** Wind moves through fields of grain, pines and broadleaf trees. Worn tracks connect the meadows, clay terraces, snowy ridges and half-buried ruins. Look inside the mountain mines to find a pair of glowing eyes that blink from time to time. Waves break along rocky beaches and sunlight ripples across the shallows.
+- **Terrain and weather.** Wind moves through fields of grain, pines and broadleaf trees. Worn tracks connect the meadows, clay terraces, snowy ridges and half-buried ruins. Look inside the mountain mines to find a pair of glowing eyes that blink from time to time. Now and then a tumbleweed rolls across the desert. Waves break along rocky beaches and sunlight ripples across the shallows.
 - **Wildlife.** Sheep choose fresh grazing spots and scatter when a bear hunts from a neighbouring forest. The bones fade before a new sheep joins the flock. Once any player reaches 7 public victory points, two lambs join each wool pasture. Look offshore for leaping dolphins, rarer surfacing whales and patrols steering around schools of fish. On snowy Peaks, the Robber wraps up in a scarf and you can see his breath.
 - **Road traffic.** Horse-drawn wagons and cattle herders appear as soon as a continuous road connects two settlements or cities. They pass through intermediate towns and skip dead ends. The kerbs and two inset rows of paving show who owns each stretch. Roads of different colors can form one route.
-- **Victory.** Fireworks launch from the winner’s settlements and cities in their colour. Travellers stop and cheer along the winning roads. Select **View board** on the results screen to look around.
+- **Victory.** Fireworks launch from the winner’s settlements and cities in their colour. The island darkens as peonies, willows, palms and crossettes light the sea. Travellers stop and cheer along the winning roads. Select **View board** on the results screen to look around.
 - **Credits.** Open **Credits** from the main menu for the soundtrack, sound effects, artwork and software credits.
-- **Shipping.** A settlement or city on either end of a harbor adds a crane. Merchants furl their sails and exchange cargo at these piers. Most patrols pass peacefully, but sometimes the two ships shorten sail and trade broadsides. Right-drag to pan out to the ships and press **Home** to return to the island.
+- **Shipping.** A settlement or city on either end of a harbor adds a crane and a flag that flies in the wind. One fisher sits on an empty pier and moves to the walkway if you claim that harbor. Merchants furl their sails and exchange cargo at these piers. Most patrols pass peacefully, but sometimes the two ships shorten sail and trade broadsides. Right-drag to pan out to the ships and press **Home** to return to the island.
+- **Kraken.** On rare occasions a whirlpool opens beneath a passing merchant. The attack is a local visual effect. All resources, trades and harbor bonuses stay intact.
 
 These animations run locally and leave resources, turn timing and scoring unchanged.
 
@@ -104,12 +121,15 @@ npm run build && npx --no-install electron tests/trading-ui.cjs  # offscreen Win
 npx --no-install electron tests/progress-ui.cjs  # tutorial, stats and match history
 npx --no-install electron tests/recovery-ui.cjs  # three profiles, local signalling and real WebRTC
 npx --no-install electron tests/audio-ui.cjs  # check local playback after building
+npx --no-install electron tests/updates-ui.cjs  # update popup, notice and online lock
 npm start         # build the renderer and launch Electron
 npm run dist      # build release/FREEHOLD-Setup-*.exe and FREEHOLD-Portable-*.exe
 ```
 
 `release/` is not committed. To publish a new build, change `version` in `package.json`, run `npm run dist`, then run
-`gh release create vX.Y.Z release/FREEHOLD-Setup-X.Y.Z.exe release/FREEHOLD-Portable-X.Y.Z.exe`.
+`gh release create vX.Y.Z release/FREEHOLD-Setup-X.Y.Z.exe release/FREEHOLD-Setup-X.Y.Z.exe.blockmap release/FREEHOLD-Portable-X.Y.Z.exe release/latest.yml`.
+The in-game updater needs `latest.yml`. The blockmap lets it download only the parts that changed. Every published
+release locks older versions out of online play until they update. Drafts and pre-releases don't.
 If the version changes, update the two download links at the top of this README too.
 
 To run several local instances with separate profiles, use `FREEHOLD.exe --profile=2`.

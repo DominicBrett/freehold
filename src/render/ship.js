@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { box, column, beam, paint, model, round, finish, pennant } from './geo.js';
+import { LAMP, box, column, beam, paint, model, round, finish } from './geo.js';
+import { STREAMER, flag as hoist, flagCloth, flagMaterial } from './flag.js';
 import { barrel, crate } from './cargo.js';
 
 const oak = '#61341f',
@@ -48,14 +49,14 @@ function sail(x, y, width, height, color) {
   return cloth;
 }
 
+let bunting;
 export function ship(flag, mat, kind) {
   const gunship = kind === 'patrol',
     small = kind === 'fishing';
   const hull = [],
     canvas = [],
     folded = [],
-    flags = [],
-    wind = [];
+    flags = [];
   // Tapered planking, continuous wale, raised stern gallery and pierced gun deck.
   for (const side of [-1, 1]) {
     const bands = [
@@ -89,7 +90,7 @@ export function ship(flag, mat, kind) {
     for (let j = 0; j < 3; j++) {
       hull.push(
         box('#412817', -0.358 + 0.048 * j, 0.214, side * 0.103, 0.037, 0.047, 0.013),
-        box('#ffca6b', -0.358 + 0.048 * j, 0.214, side * 0.111, 0.022, 0.032, 0.006),
+        box(LAMP, -0.358 + 0.048 * j, 0.214, side * 0.111, 0.022, 0.032, 0.006),
       );
     }
     hull.push(beam(rope, [0.406, 0.156, side * 0.045], [0.568, 0.289, 0], 0.003));
@@ -144,8 +145,9 @@ export function ship(flag, mat, kind) {
         beam('#ede0c4', [x - 0.041, y - 0.01, -width * 0.48], [x + 0.041, y - 0.01, width * 0.48], 0.011),
       );
     }
-    flags.push(pennant(flag, -0.181, 0.06).translate(x, H - 0.016, 0));
-    wind.push(pennant(flag, -0.181, 0.06, 2.4).translate(x, H - 0.016, 0));
+    hull.push(round(gold, x, H + 0.004, 0, 0.008, 0.008, 0.008));
+    // Streamers fly aft of each masthead.
+    flags.push(flagCloth(flag, 0.235, 0.064, STREAMER, -x, H - 0.034, 0, 22, 6));
   }
   hull.push(beam(rope, [0.569, 0.293, 0], small ? [0, 0.57, 0] : [0.213, 0.55, 0], 0.003));
   const boat = new THREE.Group();
@@ -154,9 +156,9 @@ export function ship(flag, mat, kind) {
   const sails = model(cloth, mat);
   const freight = kind === 'merchant' ? model([crate(0.098 / 0.88).translate(0.04, 0.164, 0)], mat) : null;
   if (freight) boat.add(freight);
-  const bunting = finish(flags);
-  bunting.morphAttributes.position = [finish(wind).attributes.position];
-  const streamers = model(bunting, mat);
+  bunting ??= flagMaterial();
+  const streamers = hoist(finish(flags), bunting);
+  streamers.rotation.y = Math.PI;
   boat.add(model(hull, mat), sails, streamers);
   return { boat, sails, freight, streamers };
 }

@@ -164,8 +164,8 @@ export function marineLife(scene, mist, shade, foam, atlas) {
   root.name = 'Marine life';
   scene.add(root);
   const whale = whaleModel(), lead = dolphin();
-  weather(whale.material, atlas, 0.33);
-  weather(lead.material, atlas, 0.18);
+  weather(whale.material, atlas, 0.33, 0);
+  weather(lead.material, atlas, 0.18, 0);
   const blow = blowhole(whale, mist);
   const school = shoal();
   root.add(school.mesh);

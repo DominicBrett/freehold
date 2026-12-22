@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air } from './air.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 function screenPass(uniforms, fragmentShader) {
@@ -69,11 +70,13 @@ export function createOptics(renderer, camera, time) {
       glow: { value: glow.texture },
       clip: { value: new THREE.Vector2(camera.near, camera.far) },
       focal: { value: camera.projectionMatrix.elements[5] },
+      night: air.night,
+      settled: air.snow,
     },
     /* glsl */ `
     uniform sampler2D color, depth, glow;
     uniform vec2 texel, clip;
-    uniform float focus, focal, time;
+    uniform float focus, focal, time, night, settled;
     uniform mat4 worldMatrix, inverseProjection;
     float distanceAt(vec2 uv) {
       return clip.x * clip.y / mix(clip.y, clip.x, texture2D(depth,uv).r);
@@ -127,11 +130,13 @@ export function createOptics(renderer, camera, time) {
       float cover = sin(dot(p,vec2(1.18,.57))) + cos(p.y*1.78)
                   + .71*sin(dot(p,vec2(2.1,-1.8))+.3*sin(p.y*5.2));
       float cloud = smoothstep(.33,2.31,cover) * (1.-smoothstep(9.,18.,length(world.xz)));
-      c *= 1. - vec3(.31,.23,.13)*cloud;
-      c += blurred * vec3(.018,.015,.011);
+      c *= 1. - vec3(.31,.23,.13)*cloud*(1.-.8*night);
+      // Lamps bleed further into the dark than they do at noon.
+      c += blurred * mix(vec3(.018,.015,.011), vec3(.036,.034,.032), night);
       // Aerial perspective follows the orbit target so the overview stays clear.
       float air = smoothstep(.12, 11. + .78 * focus, z - focus);
-      c = mix(c, vec3(.43,.60,.72), air * .42);
+      vec3 distant = mix(vec3(.43,.60,.72), vec3(.56,.65,.79), settled);
+      c = mix(c, distant * mix(1., .1, night), air * .42);
       gl_FragColor = vec4(c,1.);
       #include <tonemapping_fragment>
       // Cool open shade, warm highlights, gentle toe.

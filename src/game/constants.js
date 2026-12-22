@@ -92,6 +92,7 @@ export const PLAYER_COLORS = [
   { id: 'black', name: 'Black', hex: '#18191e' },
   { id: 'jade', name: 'Jade', hex: '#2fae6b' },
   { id: 'violet', name: 'Violet', hex: '#8a55d6' },
+  { id: 'pink', name: 'Pink', hex: '#ff6fae' },
 ];
 
 export const DEFAULT_COLORS = ['azure', 'crimson', 'amber', 'black'];

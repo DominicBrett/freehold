@@ -5,7 +5,8 @@ import { displayName, offensive, safeName, chatText } from '../game/moderation.j
 import { credits } from './credits.js';
 import { saveResult } from './history.js';
 import { saveGame, rememberTable, forgetGame, savedGames } from './saves.js';
-import { showRecords } from './records.js';
+import { DiceTray } from '../render/dice.js';
+import { diceChart, showRecords } from './records.js';
 import { GEO } from '../game/board.js';
 import {
   RESOURCES, RESOURCE_INFO, TERRAIN, COSTS, PIECE_LIMITS, DEV_INFO, PLAYER_COLORS, handTotal, isVPCard,
@@ -22,8 +23,9 @@ import { actionEmblem } from '../ui/commands.js';
 import { portrait, AVATARS, AVATAR_COUNT } from '../ui/avatars.js';
 import { audio } from '../audio/audio.js';
 import { devCardHTML } from '../ui/cards.js';
+import { Updates } from './updates.js';
+import { version as VERSION } from '../../package.json';
 
-const VERSION = '1.3.0';
 const REJOIN_TIMEOUT_MS = 12000;
 const $ = (sel, root = document) => root.querySelector(sel);
 const ui = $('#ui');
@@ -65,16 +67,20 @@ function toast(text, { big = false, err = false, life = 2.6 } = {}) {
   return el;
 }
 
-function openModal(html, { onMount, dismissable = true, cls = 'parchment', wide = false, key = null, timed = false } = {}) {
+function openModal(html, { onMount, onClose, dismissable = true, cls = 'parchment', wide = false, key = null, timed = false } = {}) {
+  openQuickTrade(null);
   const wrap = document.createElement('div');
   wrap.className = 'modal-backdrop';
   wrap.innerHTML = `<div class="modal ${cls} ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${timed ? turnClock : ''}${html}</div>`;
   if (key) wrap.dataset.key = key;
   const origin = document.activeElement;
   const close = () => {
+    if (!wrap.isConnected) return;
     wrap.remove();
+    onClose?.();
     queueMicrotask(() => origin?.focus({ preventScroll: true }));
   };
+  wrap.close = close;
   if (dismissable) {
     wrap.dismiss = close;
     wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) close(); });
@@ -88,11 +94,11 @@ function openModal(html, { onMount, dismissable = true, cls = 'parchment', wide 
 }
 
 function closeKeyedModal(key) {
-  modalRoot.querySelectorAll(`[data-key="${key}"]`).forEach((m) => m.remove());
+  modalRoot.querySelectorAll(`[data-key="${key}"]`).forEach((m) => m.close());
 }
 
 function closeAllModals() {
-  modalRoot.innerHTML = '';
+  for (const m of [...modalRoot.children].reverse()) m.close();
 }
 
 function confirmModal(title, text, okLabel = 'OK', danger = false) {
@@ -137,10 +143,25 @@ window.__freehold = app; // for debugging
 
 const canvas = $('#board');
 const board = new BoardView(canvas);
+try {
+  app.centerDice = localStorage.getItem('freehold.centerDice') === 'true';
+  app.rollsOpen = localStorage.getItem('freehold.rollsOpen') === 'true';
+  app.pauseLobby = localStorage.getItem('freehold.pauseLobby') === 'true';
+} catch {}
 try { app.chatDisabled = localStorage.getItem('freehold.chatDisabled') === 'true'; } catch { app.chatDisabled = false; }
+// Snow starts to fall once a game is on screen, so the first island whitens slowly.
+try {
+  app.marks = localStorage.getItem('freehold.marks') === 'true';
+  app.christmas = localStorage.getItem('freehold.christmas') === 'true';
+} catch {}
+board.setMarks(!!app.marks);
+board.setChristmas(!!app.christmas);
+audio.setFestive(!!app.christmas);
+board.onPoke = kind => audio.nudge(kind);
 board.setAutoRotate(true);
 app.board = board;
 app.audio = audio;
+board.onKraken = cue => audio.kraken(cue);
 
 // Listen at the camera's focus. Surf reaches the ports and falls away inland.
 board.controls.addEventListener('change', () => {
@@ -208,8 +229,13 @@ function showTitle() {
         <span>${esc(app.profile.name)}<small>${esc(AVATARS[app.profile.avatar].name)}</small></span>${icon('edit')}
       </button>
       <div class="version">FREEHOLD &nbsp; / &nbsp; v${VERSION}</div>
+      <button class="update-note panel" data-act="update" hidden></button>
+      <button class="news panel" data-act="news">
+        <span class="still"><img src="./video/whats-new.jpg" alt="">${icon('play')}</span>
+        <span>What’s new<small>Watch the film</small></span>
+      </button>
     </main>`;
-  ui.querySelector('[data-act="online"]').onclick = showOnline;
+  ui.querySelector('[data-act="online"]').onclick = async () => { if (await canPlayOnline()) showOnline(); };
   ui.querySelector('[data-act="continue"]')?.addEventListener('click', () => showSaves(saves));
   ui.querySelector('[data-act="practice"]').onclick = showPracticeSetup;
   ui.querySelector('[data-act="tutorial"]').onclick = startTutorial;
@@ -221,9 +247,127 @@ function showTitle() {
     };
   }
   ui.querySelector('[data-act="settings"]').onclick = showSettings;
+  ui.querySelector('[data-act="news"]').onclick = showNews;
   ui.querySelector('[data-act="credits"]').onclick = () => openModal(credits(), { key: 'credits', wide: true });
   ui.querySelector('[data-act="quit"]').onclick = () => window.close();
   ui.querySelector('[data-act="profile"]').onclick = () => showProfileEditor();
+  ui.querySelector('[data-act="update"]').onclick = showUpdate;
+  drawUpdateNote();
+  updates.check().then(offerUpdate);
+}
+
+// --------------------------------------------------------------------------
+// Updates: ask on the title screen, and require the latest version online
+// --------------------------------------------------------------------------
+const updates = app.updates = new Updates({ current: VERSION, bridge: window.freeholdUpdates });
+updates.onChange = () => { drawUpdateNote(); drawUpdate(); };
+
+function drawUpdateNote() {
+  const note = ui.querySelector('[data-act="update"]');
+  if (!note) return;
+  const status = {
+    idle: 'Needed to play online',
+    downloading: `Downloading… ${updates.percent}%`,
+    ready: 'Restart to finish updating',
+    failed: 'Download failed',
+  }[updates.phase];
+  note.hidden = !updates.version;
+  note.innerHTML = `${icon('update')}<span>Update to v${updates.version}<small>${status}</small></span>`;
+}
+
+// Ask once per release, and never on top of another dialog.
+function offerUpdate() {
+  if (app.screen === 'title' && !modalRoot.children.length && updates.shouldAsk) showUpdate();
+}
+
+function showUpdate() {
+  openModal('<div data-update-body></div>', { key: 'update', dismissable: false });
+  drawUpdate();
+}
+
+function drawUpdate() {
+  const body = modalRoot.querySelector('[data-update-body]');
+  if (!body) return;
+  const { version, phase, percent, portable } = updates;
+  if (!version) return closeKeyedModal('update');
+  if (phase === 'downloading' && body.dataset.phase === phase) {
+    // Leave the button in place so progress can't swallow a click.
+    body.querySelector('progress').value = percent;
+    body.querySelector('[data-percent]').textContent = `${percent}%`;
+    return;
+  }
+  body.dataset.phase = phase;
+  const later = label => `<button class="btn secondary" data-later>${label}</button>`;
+  body.innerHTML = {
+    idle: `<h2>Update available</h2>
+      <p>FREEHOLD v${version} is out, and you have v${VERSION}. You need the latest version to <b>play online</b>. Everything else works without it.</p>
+      ${portable ? '<p class="muted">Your browser will download the new portable file. Close this copy and open the new one to finish.</p>' : ''}
+      <div class="actions">${later('Not now')}${portable
+        ? '<button class="btn" data-open>Download</button>' : '<button class="btn" data-update>Update now</button>'}</div>`,
+    downloading: `<h2>Downloading v${version}</h2>
+      <progress max="100" value="${percent}"></progress>
+      <p><span data-percent>${percent}%</span> <span class="muted">· You can hide this and keep playing.</span></p>
+      <div class="actions">${later('Hide')}</div>`,
+    ready: `<h2>Update ready</h2>
+      <p>FREEHOLD will close, install v${version} and open again.${app.session ? ' This closes your table.' : ''}</p>
+      <p class="muted">If you choose Later, it installs when you quit the game.</p>
+      <div class="actions">${later('Later')}<button class="btn" data-install>Restart now</button></div>`,
+    failed: `<h2>Couldn’t download the update</h2>
+      <p>Check your connection and try again, or download v${version} from GitHub in your browser.</p>
+      <div class="actions">${later('Not now')}<button class="btn secondary" data-open>Open GitHub</button>
+        <button class="btn" data-update>Try again</button></div>`,
+  }[phase];
+  const close = () => { updates.decline(); closeKeyedModal('update'); };
+  body.querySelector('[data-later]').onclick = close;
+  body.querySelector('[data-update]')?.addEventListener('click', () => updates.download());
+  body.querySelector('[data-open]')?.addEventListener('click', () => { updates.open(); close(); });
+  body.querySelector('[data-install]')?.addEventListener('click', e => { e.target.disabled = true; updates.install(); });
+}
+
+function explainLock(state) {
+  if (state === 'outdated') return showUpdate();
+  openModal(`<h2>Couldn’t check for updates</h2>
+    <p>Online play needs the latest version, and FREEHOLD couldn’t reach GitHub to check. Try again in a moment. Everything else still works.</p>
+    <div class="actions"><button class="btn" data-close>OK</button></div>`);
+}
+
+// Call before starting anything online. A game already in progress is never checked.
+let checkingOnline = false;
+async function canPlayOnline() {
+  if (checkingOnline) return false;
+  checkingOnline = true;
+  const { screen, session } = app;
+  let closeWait;
+  const wait = setTimeout(() => {
+    closeWait = openModal('<h2>Checking for updates…</h2><p><span class="loading"></span></p>', { dismissable: false });
+  }, 400);
+  const state = await updates.check();
+  clearTimeout(wait);
+  closeWait?.();
+  checkingOnline = false;
+  if (app.screen !== screen || app.session !== session) return false; // they moved on
+  if (state !== 'current') explainLock(state);
+  return state === 'current';
+}
+
+// A short film of everything added since the last release.
+function showNews() {
+  const { muted, master } = audio.settings;
+  audio.hush(true);
+  openModal(`
+    <h2>What’s new</h2>
+    <video src="./video/whats-new.mp4" poster="./video/whats-new.jpg" controls autoplay playsinline
+      controlslist="nodownload noplaybackrate" disablepictureinpicture></video>
+    <div class="actions"><button class="btn" data-close>Close</button></div>`, {
+    key: 'news',
+    onMount: (m) => {
+      const film = m.querySelector('video');
+      film.volume = master;
+      film.muted = muted;
+      film.focus({ preventScroll: true });
+    },
+    onClose: () => audio.hush(false),
+  });
 }
 
 function updateRejoinButtons() {
@@ -262,6 +406,7 @@ function showSaves(saves) {
           close();
           return lobby.locked ? askPasswordAndJoin(lobby.id, { rejoin: true }) : joinLobby(lobby.id, '', { rejoin: true });
         }
+        if (data.online && !await canPlayOnline()) return;
         try {
           const session = HostSession.restore(data, { directory: data.online ? ensureDirectory() : null });
           b.disabled = true;
@@ -335,8 +480,26 @@ function refreshTrack() {
   const playing = audio.settings.musicOn && audio.soundtrack?.title;
   title.textContent = playing || (audio.settings.musicOn ? 'Soundtrack' : 'Music off');
   $('[data-next-track]').disabled = !playing;
+  const { name, licence, url } = audio.soundtrack?.credit ?? { name: 'Scott Buckley', licence: 'CC BY 4.0', url: 'https://www.scottbuckley.com.au/library/' };
+  const terms = licence === 'CC BY 4.0' ? `<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">${licence}</a>` : licence;
+  $('[data-track-credit]').innerHTML = `Music by <a href="${url}" target="_blank" rel="noopener">${name}</a> · ${terms}`;
 }
 audio.onTrackChange = refreshTrack;
+
+function refreshRollChart() {
+  const el = ui.querySelector('[data-roll-chart]');
+  if (!el || !app.view) return;
+  const { rolls } = app.view;
+  const count = ui.querySelector('[data-roll-count]');
+  count.textContent = '';
+  if (!Array.isArray(rolls) || rolls.length !== 11 || !rolls.every(n => Number.isSafeInteger(n) && n >= 0)) {
+    el.textContent = app.session?.tutorial ? 'The tutorial uses scripted rolls.' : 'Roll counts unavailable for this table.';
+    return;
+  }
+  const total = rolls.reduce((n, v) => n + v, 0);
+  count.textContent = `${total} roll${total === 1 ? '' : 's'}`;
+  el.innerHTML = diceChart(rolls);
+}
 
 function showSettings() {
   const s = audio.settings;
@@ -354,11 +517,16 @@ function showSettings() {
       </div>`).join('')}
     <div class="soundtrack">
       <div><strong data-track aria-live="polite"></strong>
-        <div class="muted">Music by <a href="https://www.scottbuckley.com.au/library/" target="_blank" rel="noopener">Scott Buckley</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+        <div class="muted" data-track-credit></div>
       </div>
       <button class="btn secondary small" data-next-track>Next track ${icon('end')}</button>
     </div>
     <h3 id="display-settings">Display</h3>
+    <button class="display-row" data-center-dice aria-pressed="${!!app.centerDice}">${icon('roll')} Roll dice in the center<span class="toggle ${app.centerDice ? 'on' : ''}"></span></button>
+    <button class="display-row" data-marks aria-pressed="${!!app.marks}">${icon('hide')}
+      <span>Improved visibility<small>Large symbols above the Robber, settlements and cities</small></span><span class="toggle ${app.marks ? 'on' : ''}"></span></button>
+    <button class="display-row" data-christmas aria-pressed="${!!app.christmas}">${icon('snow')}
+      <span>Christmas<small>Falling snow, fairy lights, festive jumpers and carols</small></span><span class="toggle ${app.christmas ? 'on' : ''}"></span></button>
     <button class="display-row" data-fs>${icon('focus')} Fullscreen <kbd>F11</kbd><span class="toggle"></span></button>
     <div class="quality-options" role="radiogroup" aria-labelledby="display-settings">
       <label><input type="radio" name="q" value="high" ${quality === 'high' ? 'checked' : ''}><span>High<small>Cinematic lighting</small></span></label>
@@ -372,6 +540,18 @@ function showSettings() {
     <div class="actions"><button class="btn" data-close>Done</button></div>`, {
     key: 'settings',
     onMount: (m) => {
+      const toggle = (selector, name, apply) => {
+        m.querySelector(selector).onclick = ({ currentTarget: button }) => {
+          app[name] = !app[name];
+          try { localStorage.setItem(`freehold.${name}`, String(app[name])); } catch {}
+          button.setAttribute('aria-pressed', String(app[name]));
+          button.querySelector('.toggle').classList.toggle('on', app[name]);
+          apply?.(app[name]);
+        };
+      };
+      toggle('[data-center-dice]', 'centerDice');
+      toggle('[data-marks]', 'marks', on => board.setMarks(on));
+      toggle('[data-christmas]', 'christmas', on => { board.setChristmas(on); audio.setFestive(on); });
       refreshTrack();
       m.querySelector('[data-next-track]').onclick = () => audio.soundtrack.next();
       m.querySelectorAll('[data-vol]').forEach((inp) => {
@@ -485,7 +665,7 @@ function showRules() {
         <p><b>Open to trades</b> starts on under the player list. Switch it off to withdraw your reply and pause incoming offers. You can still start trades on your turn and use the bank.</p>
         <p>Choose a player’s reply to see the terms. Switch between replies to compare them. <b>Confirm trade</b> exchanges cards with that player and closes all replies. You can also reject a counteroffer or cancel the whole offer.</p>
         <h3>Make a counteroffer</h3>
-        <p>On someone else’s turn, accept, decline or choose <b>Counteroffer</b>. The editor starts with the proposed trade from your side. Change either row and send it back. You can edit or withdraw your reply until the other player confirms. Bots wait up to 20 seconds for replies.</p>
+        <p>On someone else’s turn, press <kbd>Y</kbd> to accept, <kbd>N</kbd> to decline or choose <b>Counteroffer</b>. The other player sees when you’re drafting. Change either row and send it back. You can edit or withdraw your reply until the other player confirms. Bots wait up to 20 seconds for replies.</p>
         <p class="guide-example">Suppose you’re offered ${resIcon('grain')} grain for ${resIcon('clay')} clay, but you have wool instead. Remove the clay under <b>You give</b>, add ${resIcon('wool')} wool and send your counteroffer.</p>
         <h3>Use the bank or a harbor</h3>
         <p>Choose <b>Bank & harbors</b> to swap four identical cards for one different card in stock. A building at either end of a harbor cuts the cost to three of any one kind or two of the pictured resource. Your best rate applies automatically.</p>
@@ -653,14 +833,14 @@ function showOnline() {
           <div class="meta">Host: ${esc(l.host)} · Code ${esc(l.id)}</div>
         </div>
         ${l.locked ? '<span class="pill lock">Password</span>' : '<span class="pill open">Open</span>'}
-        ${l.status === 'playing' ? '<span class="pill playing">In game</span>' : ''}
+        ${l.status !== 'open' ? `<span class="pill playing">${l.status === 'paused' ? 'Paused' : 'In game'}</span>` : ''}
         <div class="count">${l.players}/${l.max}</div>
       </div>`).join('');
     el.querySelectorAll('.lobby-item').forEach((it) => (it.onclick = () => {
       const l = dir.lobbies.get(it.dataset.id);
       if (!l) return;
       // in-progress games accept only returning players; the host decides and replies with a reason
-      if (l.status !== 'playing' && l.players >= l.max) return toast('That lobby is full', { err: true });
+      if (l.status === 'open' && l.players >= l.max) return toast('That lobby is full', { err: true });
       if (l.locked) askPasswordAndJoin(l.id);
       else joinLobby(l.id, '');
     }));
@@ -691,6 +871,8 @@ async function joinLobby(id, password, { rejoin = false } = {}) {
   const offline = 'The host is offline. You can rejoin when they reopen the table.';
   // The host may have left while the password prompt was open.
   if (rejoin && !directory.lobbies.has(id)) return toast(offline, { err: true, life: 5 });
+  // A dropped player can always return to a live game. Its host only seats returning players.
+  if (directory.lobbies.get(id)?.status !== 'playing' && !await canPlayOnline()) return;
   const closeWait = openModal(`<h2>Joining…</h2><p><span class="loading"></span>&nbsp; Connecting directly to the host's computer. This usually takes 2–10 seconds.</p><div class="actions"><button class="btn secondary" data-close>Cancel</button></div>`, { dismissable: false });
   const s = new ClientSession({ profile: app.profile, directory });
   const off = rejoin ? directory.on('change', () => {
@@ -741,6 +923,7 @@ function showHostDialog() {
         const name = displayName(m.querySelector('[data-name]').value, 40) || `${app.profile.name}'s island`;
         if (offensive(name)) return toast('Please choose a different lobby name.', { err: true });
         const pw = m.querySelector('[data-pw]').value;
+        if (!await canPlayOnline() || !m.isConnected) return;
         close();
         const s = new HostSession({ profile: app.profile, name, password: pw, maxPlayers: max, winPoints: vp, turnTimer, online: true, directory: ensureDirectory() });
         await s.open();
@@ -808,6 +991,11 @@ function attachSession(s) {
     }
   });
   s.on('state', (view) => { if (app.session === s) onState(view); });
+  s.on('draft', (id, seats) => {
+    if (app.session !== s || !app.view?.trade || app.view.trade.id !== id || app.view.trade.from !== me()) return;
+    app.view.drafting = seats;
+    updateOffer();
+  });
   s.on('chat', (msg) => { if (app.session === s) onChat(msg); });
   s.on('emote', (msg) => { if (app.session === s) onEmote(msg); });
   s.on('error', (msg) => {
@@ -852,7 +1040,12 @@ async function leaveSession(ask = true, save = false) {
   app.session = null;
   app.view = null;
   if (s.online === false || s.lobby?.started) showTitle();
-  else { closeAllModals(); showOnline(); }
+  else {
+    closeAllModals();
+    showOnline();
+    const state = await updates.check();
+    if (state !== 'current' && app.screen === 'online') { showTitle(); explainLock(state); }
+  }
   if (save) toast('Game saved on this device.');
 }
 
@@ -867,7 +1060,7 @@ function showLobby() {
   closeAllModals();
   board.clearPieces();
   board.setMode(null);
-  board.setAutoRotate(true);
+  board.setAutoRotate(!app.pauseLobby);
   board.focusOverview(false);
   const s = app.session;
   ui.innerHTML = `
@@ -900,6 +1093,7 @@ function renderLobby() {
   if (!s || !s.lobby) return;
   const L = s.lobby;
   board.setBoard(L.board);
+  if (board.robberHex == null) board.moveRobber(L.board.hexes.findIndex(h => h.terrain === 'desert'), false);
   const seatsEl = ui.querySelector('[data-seats]');
   if (!seatsEl) return;
   const seatsHTML = L.seats.map((seat, i) => `
@@ -946,9 +1140,16 @@ function renderLobby() {
   bar.innerHTML = `
     ${s.online !== false ? `<div class="col" style="gap:2px;align-items:center"><span class="muted" style="font-size:12px">LOBBY CODE</span><span class="code-box">${esc(L.id)}</span></div>` : ''}
     <button class="btn secondary" data-leave>Leave</button>
+    <button class="btn secondary" data-rotation>${app.pauseLobby ? 'Resume rotation' : 'Pause rotation'}</button>
     ${s.isHost && !L.resuming ? `<button class="btn secondary" data-reroll>${icon('roll')} New map</button>` : ''}
     ${s.isHost ? `<button class="btn big" data-start ${L.seats.length < 2 ? 'disabled' : ''}>${L.resuming ? 'Continue game' : 'Start game'}</button>` : '<span class="muted">Waiting for the host to start…</span>'}`;
   bar.querySelector('[data-leave]').onclick = () => leaveSession(false);
+  bar.querySelector('[data-rotation]').onclick = ({ currentTarget: button }) => {
+    app.pauseLobby = !app.pauseLobby;
+    try { localStorage.setItem('freehold.pauseLobby', String(app.pauseLobby)); } catch {}
+    board.setAutoRotate(!app.pauseLobby);
+    button.textContent = app.pauseLobby ? 'Resume rotation' : 'Pause rotation';
+  };
   bar.querySelector('[data-reroll]')?.addEventListener('click', () => s.rerollMap());
   bar.querySelector('[data-start]')?.addEventListener('click', () => {
     try { L.resuming ? s.resume() : s.start(); } catch (e) { toast(esc(e.message), { err: true }); }
@@ -1124,6 +1325,10 @@ function showGame() {
         <button class="trade-switch" data-trade-open role="switch" aria-checked="true">
           ${icon('trade')} Open to trades <span class="toggle on" aria-hidden="true"></span>
         </button>
+        <details class="roll-stats" ${app.rollsOpen ? 'open' : ''}>
+          <summary>${icon('stats')} Roll distribution <small data-roll-count></small>${icon('down')}</summary>
+          <div data-roll-chart></div>
+        </details>
       </section>
       <div class="inspect panel hidden" data-inspect></div>
       <div class="turn-header">
@@ -1133,7 +1338,7 @@ function showGame() {
         <div data-trade-result role="status"></div>
       </div>
       <div class="dice-wrap hidden" data-dice>
-        ${dieHTML('ivory')}${dieHTML('red')}
+        <div class="dice-tray" data-tray></div>
         <div class="dice-sum" data-dsum></div>
       </div>
       <div class="map-tools panel">
@@ -1167,6 +1372,7 @@ function showGame() {
       <div data-hint></div>
       <div class="bottombar">
         <div class="hand panel" data-hand></div>
+        <div data-quick></div>
         <div class="actions panel" data-actions></div>
       </div>
       <div class="devhand" data-devhand></div>
@@ -1178,6 +1384,15 @@ function showGame() {
     target.onpointermove = e => inspectSite(e, board.mode?.ids[0]);
     target.onpointerleave = () => ui.querySelector('[data-inspect]')?.classList.add('hidden');
   }
+  mountDice();
+  ui.querySelector('.roll-stats').ontoggle = ({ currentTarget }) => {
+    app.rollsOpen = currentTarget.open;
+    try { localStorage.setItem('freehold.rollsOpen', String(app.rollsOpen)); } catch {}
+  };
+  ui.querySelector('[data-hand]').onclick = ({ target }) => {
+    const r = target.closest('.rcard')?.dataset.r;
+    if (r) openQuickTrade(r === quick.give ? null : r);
+  };
   ui.querySelector('[data-settings]').onclick = showSettings;
   ui.querySelector('[data-focus]').onclick = () => board.focusOverview();
   ui.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => board.zoom(Number(b.dataset.zoom)));
@@ -1293,32 +1508,37 @@ function toggleEmotes(open) {
 
 document.addEventListener('pointerdown', (event) => {
   if (ui.querySelector('[data-emotes]:not(.hidden)') && !event.target.closest('[data-emotebtn], [data-emotes]')) toggleEmotes(false);
+  if (quick.give && !event.target.closest('[data-quick], .rcard')) openQuickTrade(null);
 });
 
-function dieHTML(kind) {
-  const layouts = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-  const face = (n) => `<div class="face f${n}">${Array.from({ length: 9 }, (_, i) => (layouts[n].includes(i) ? '<div class="pip"></div>' : '<div></div>')).join('')}</div>`;
-  return `<div class="die ${kind === 'red' ? 'red' : ''}" data-die>${[1, 2, 3, 4, 5, 6].map(face).join('')}</div>`;
+// One small renderer draws the dice for the whole session.
+let diceTray = null;
+function mountDice() {
+  try {
+    diceTray ??= new DiceTray();
+    diceTray.mount(ui.querySelector('[data-tray]'));
+  } catch (error) {
+    console.warn('Unable to draw the dice', error);
+  }
 }
 
-const DIE_ROT = { 1: [0, 0], 2: [0, -90], 3: [-90, 0], 4: [90, 0], 5: [0, 90], 6: [0, 180] };
-let diceSpin = 0;
 function showDice(dice, animate = true) {
-  const dies = ui.querySelectorAll('[data-die]');
-  if (!dies.length || !dice) return;
-  ui.querySelector('[data-dice]')?.classList.remove('hidden');
-  diceSpin += 2;
-  dies.forEach((d, i) => {
-    const [x, y] = DIE_ROT[dice[i]];
-    const k = animate ? diceSpin + i : diceSpin;
-    d.style.transition = animate ? '' : 'none';
-    d.style.transform = `rotateX(${x + 360 * k}deg) rotateY(${y + 360 * (k + 1)}deg)`;
-  });
+  const wrap = ui.querySelector('[data-dice]');
+  if (!wrap || !dice) return;
+  wrap.classList.remove('hidden');
+  wrap.setAttribute('aria-label', `Rolled ${dice[0]} and ${dice[1]}`);
+  clearTimeout(wrap.returnTimer);
+  clearTimeout(wrap.sumTimer);
+  wrap.classList.toggle('centered', animate && !!app.centerDice);
+  if (animate && app.centerDice) wrap.returnTimer = setTimeout(() => wrap.classList.remove('centered'), 1550);
+  diceTray?.show(dice, animate);
   const sum = ui.querySelector('[data-dsum]');
-  if (sum) {
-    sum.textContent = '';
-    setTimeout(() => { sum.textContent = dice[0] + dice[1]; }, animate ? 900 : 0);
-  }
+  sum.classList.remove('landed');
+  sum.textContent = '';
+  wrap.sumTimer = setTimeout(() => {
+    sum.textContent = dice[0] + dice[1];
+    if (animate) sum.classList.add('landed');
+  }, animate ? 900 : 0);
 }
 
 function showJournal(tab, folded = false) {
@@ -1372,6 +1592,7 @@ function onState(view) {
   const first = !app.view;
   const prev = app.view;
   app.view = view;
+  refreshRollChart();
   app.timerEnd = view.timer ? Date.now() + view.timer.remaining : null;
   const needsAttention = view.phase === 'ended' || view.trade || view.sub === 'discard' ||
     (view.current === me() && prev?.current !== me());
@@ -1654,13 +1875,99 @@ function updateHand() {
     return;
   }
   const ratios = tradeRatios(v, me());
+  const focused = el.contains(document.activeElement) ? document.activeElement.dataset.r : null;
   el.innerHTML = RESOURCES.map((r) => `
-    <div class="rcard r-${r} ${p.hand[r] ? '' : 'zero'}" data-r="${r}">
-      <div class="ic">${resIcon(r)}<div class="cnt">${p.hand[r]}</div></div><div class="lbl">${RESOURCE_INFO[r].name}</div>
+    <button type="button" class="rcard r-${r} ${p.hand[r] ? '' : 'zero'}" data-r="${r}" aria-haspopup="dialog" aria-expanded="${quick.give === r}"
+      aria-label="${RESOURCE_INFO[r].name}, ${p.hand[r]} in hand. Trade with the bank">
+      <span class="ic">${resIcon(r)}<span class="cnt">${p.hand[r]}</span></span><span class="lbl">${RESOURCE_INFO[r].name}</span>
       <span class="hover-note"><b>${RESOURCE_INFO[r].name}</b>${p.hand[r]} in hand · ${v.bank[r]} in bank
-        <span>Trade ${ratios[r]} for 1 at the bank</span></span>
-    </div>`).join('');
+        <span>Click to trade ${ratios[r]} for 1 at the bank</span></span>
+    </button>`).join('');
+  if (focused) el.querySelector(`[data-r="${focused}"]`).focus({ preventScroll: true });
+  updateQuickTrade();
   if (dh) renderDevHand(dh, v, p);
+}
+
+// ----- quick bank trade -------------------------------------------------------
+// Click a resource in the hand to see everything the bank gives for it. Each
+// good is one click, and the menu stays open so that trades can be repeated.
+const quick = { give: null, seq: -1, got: null };
+
+function openQuickTrade(r) {
+  if (quick.give === r) return;
+  const opening = r && !quick.give;
+  quick.give = r;
+  quick.got = null;
+  quick.seq = -1;
+  ui.querySelectorAll('.rcard').forEach(c => c.setAttribute('aria-expanded', String(c.dataset.r === r)));
+  updateQuickTrade(opening);
+}
+
+function quickTradeState(v, give) {
+  const held = v.players[me()].hand[give], ratio = tradeRatios(v, me())[give];
+  const name = RESOURCE_INFO[give].name;
+  let note = '';
+  if (v.phase !== 'play') note = v.phase === 'ended' ? 'The game is over' : 'The bank opens after setup';
+  else if (v.current !== me()) note = 'You can trade on your turn';
+  else if (v.sub === 'roll') note = 'Roll the dice first';
+  else if (v.sub !== 'main') note = 'Finish the current move first';
+  else if (held < ratio) note = `Collect ${ratio - held} more ${name}`;
+  return { held, ratio, name, note };
+}
+
+function updateQuickTrade(opening = false) {
+  const el = ui.querySelector('[data-quick]');
+  if (!el) return;
+  const v = app.view, { give } = quick;
+  if (!give || !v?.players[me()]?.hand) { el.replaceChildren(); return; }
+  const { held, ratio, name, note } = quickTradeState(v, give);
+  const lesson = app.session.lesson;
+  // One click makes one trade. Wait for the table to confirm it before the next.
+  const settled = quick.seq !== v.seq;
+  const got = settled ? quick.got : null;
+  if (settled) quick.got = null;
+  const goods = RESOURCES.filter(r => r !== give).map(get => {
+    const empty = !v.bank[get];
+    const allowed = !lesson || matchesLesson(lesson.action, { type: 'bankTrade', give, get });
+    const label = RESOURCE_INFO[get].name;
+    return `<button type="button" class="qt-good ${got === get ? 'got' : ''} ${lesson && allowed ? 'lesson-cue' : ''}" data-quick-get="${get}" data-nosound
+      ${note || empty || !allowed || !settled ? 'disabled' : ''} aria-label="Trade ${ratio} ${name} for 1 ${label}">
+      <span class="qt-art">${resIcon(get)}<b>+1</b></span><span class="nm">${label}</span>
+      <span class="qt-cost">${empty ? 'Bank is out' : `−${ratio} ${resIcon(give)}`}</span></button>`;
+  }).join('');
+  const times = Math.floor(held / ratio);
+  const focused = el.contains(document.activeElement) ? document.activeElement.dataset.quickGet : null;
+  el.innerHTML = `<div class="quick-trade panel ${opening ? 'opening' : ''}" role="dialog" aria-label="Trade ${name} with the bank">
+    <header><span><b>${ratio} ${name}</b> for 1</span><small class="${ratio < 4 ? 'harbor' : ''}">${ratio < 4 ? `${ratio}:1 harbor` : 'Bank rate 4:1'}</small></header>
+    <div class="qt-goods">${goods}</div>
+    <footer role="status"><span class="qt-pips" aria-hidden="true">${Array.from({ length: ratio }, (_, i) => `<i class="${i < held ? 'on' : ''}"></i>`).join('')}</span>
+      ${note || (times > 1 ? `Enough for ${times} trades` : 'Enough for 1 trade')}</footer></div>`;
+  const box = el.firstElementChild, bar = el.parentElement;
+  const card = ui.querySelector(`.rcard[data-r="${give}"]`), hand = card.offsetParent;
+  const middle = hand.offsetLeft + card.offsetLeft + card.offsetWidth / 2;
+  const left = Math.max(0, Math.min(bar.clientWidth - box.offsetWidth, middle - box.offsetWidth / 2));
+  box.style.left = `${Math.round(left)}px`;
+  box.style.setProperty('--tip', `${Math.round(middle - left)}px`);
+  el.querySelectorAll('[data-quick-get]').forEach(b => (b.onclick = () => {
+    if (b.disabled) return;
+    const get = b.dataset.quickGet;
+    // A local table answers inside act(), so mark the trade as pending first.
+    Object.assign(quick, { seq: app.view.seq, got: get });
+    const { seq } = quick;
+    app.session.act({ type: 'bankTrade', give, get });
+    if (app.view?.seq === seq) updateQuickTrade();
+    // If the table refuses the trade, no new state arrives to unlock the menu.
+    setTimeout(() => {
+      if (quick.give !== give || quick.seq !== seq || app.view?.seq !== seq) return;
+      Object.assign(quick, { seq: -1, got: null });
+      updateQuickTrade();
+    }, 1500);
+  }));
+  if (got) bumpCards({ [got]: 1 });
+  if (focused) {
+    const again = el.querySelector(`[data-quick-get="${focused}"]`);
+    (again.disabled ? card : again).focus({ preventScroll: true });
+  }
 }
 
 // Development cards fan out along the bottom edge like a hand of cards.
@@ -1950,16 +2257,17 @@ function updateOffer(review = app.tradeReview) {
     const replies = v.players.map((p, k) => {
       if (k === i) return '';
       const status = t.responses[k];
+      const editing = Array.isArray(v.drafting) && v.drafting.includes(k);
       const ready = status === 'accept' || status === 'counter';
-      return `<button class="resp ${status || ''}" data-review="${k}" aria-pressed="${selected === k}" ${ready ? '' : 'disabled'}>
+      return `<button class="resp ${status || ''}${editing ? ' drafting' : ''}" data-review="${k}" aria-pressed="${selected === k}" ${ready ? '' : 'disabled'}>
         ${avatarHTML(p.avatar, p.color, 26)}
-        <span><b title="${esc(p.name)}">${esc(p.name)}</b><small>${labels[status] || 'Waiting…'}</small></span>
+        <span><b title="${esc(p.name)}">${esc(p.name)}</b><small>${editing ? 'Drafting counter…' : labels[status] || 'Waiting…'}</small></span>
       </button>`;
     }).join('');
     el.innerHTML = `<div class="offer-box panel">
       <strong>${counter ? 'Counteroffer from ' + playerName(v, selected) : selected != null ? 'Trade with ' + playerName(v, selected) : 'Your offer'}</strong>
       ${offerLine(give, get)}
-      <div class="resp-list">${replies}</div>
+      <div class="resp-list" aria-live="polite">${replies}</div>
       <div class="offer-actions">
         <button class="btn secondary small" data-cancel>Cancel offer</button>
         ${counter ? '<button class="btn danger small" data-reject data-nosound>Reject counter</button>' : ''}
@@ -1989,9 +2297,9 @@ function updateOffer(review = app.tradeReview) {
     ${counter ? `<div class="counter-summary">Your counteroffer · Give ${handToHTML(counter.give)} · Receive ${handToHTML(counter.want)}</div>` : ''}
     ${response ? `<div class="${response === 'rejected' ? 'counter-declined' : 'muted'}">${messages[response]}</div>` : ''}
     <div class="offer-actions">
-      ${response === 'accept' ? '' : `<button class="btn good small" data-acc ${canPay ? '' : 'disabled'}>${!canPay ? 'Short on cards' : counter ? 'Accept original' : 'Accept'}</button>`}
+      ${response === 'accept' ? '' : `<button class="btn good small" data-acc aria-keyshortcuts="Y" ${canPay ? '' : 'disabled'}>${!canPay ? 'Short on cards' : counter ? 'Accept original' : 'Accept'} <kbd>Y</kbd></button>`}
       ${t.counters ? `<button class="btn small" data-counter>${counter ? 'Edit counter' : 'Counteroffer'}</button>` : ''}
-      ${response === 'decline' ? '' : `<button class="btn secondary small" data-dec>${counter || response === 'accept' ? 'Withdraw' : 'Decline'}</button>`}
+      ${response === 'decline' ? '' : `<button class="btn secondary small" data-dec aria-keyshortcuts="N">${counter || response === 'accept' ? 'Withdraw' : 'Decline'} <kbd>N</kbd></button>`}
     </div></div>`;
   el.querySelector('[data-acc]')?.addEventListener('click', () => act({ type: 'respondTrade', accept: true }));
   el.querySelector('[data-dec]')?.addEventListener('click', () => act({ type: 'respondTrade', accept: false }));
@@ -2032,8 +2340,11 @@ function showTrade(incoming = null) {
     want: { ...(previous?.want ?? incoming?.give ?? emptyHand()) },
   };
   closeKeyedModal('trade');
+  const session = app.session;
+  if (incoming) session.editCounter(incoming.id, true);
   openModal('<div data-body></div>', {
     key: 'trade', wide: true, timed: true,
+    onClose: () => { if (incoming) session.editCounter(incoming.id, false); },
     onMount: (m, close) => {
       const draw = () => {
         const v = app.view;
@@ -2298,8 +2609,8 @@ function celebrateWin(view) {
   const session = app.session;
   audio.play(view.winner === me() ? 'win' : 'defeat');
   closeKeyedModal('trade');
-  if (!session.tutorial) board.focusOverview();
   // Give the first volley a clear view, even after a winning upgrade.
+  if (!session.tutorial) board.focusSky();
   setTimeout(() => {
     if (app.session === session && app.view?.phase === 'ended' && app.view.match?.id === view.match?.id)
       showWinner(view);
@@ -2348,9 +2659,14 @@ function showWinner(view) {
       </div>
     </div>`, {
     key: 'winner',
+    onClose: () => board.focusOverview(),
     onMount: (m, close) => {
       m.querySelector('[data-menu]').onclick = () => { close(); leaveSession(false); };
-      m.querySelector('[data-again]')?.addEventListener('click', () => { close(); rematch(); });
+      m.querySelector('[data-again]')?.addEventListener('click', async () => {
+        if (s.online && !await canPlayOnline()) return;
+        close();
+        rematch();
+      });
     },
   });
 }
@@ -2424,6 +2740,7 @@ window.addEventListener('focusin', (e) => { if (['INPUT', 'TEXTAREA', 'SELECT'].
 new MutationObserver(() => {
   const top = modalRoot.lastElementChild;
   if (top) releasePan();
+  else setTimeout(offerUpdate, 400); // a dialog may have held back the update popup
   ui.inert = !!top;
   for (const layer of modalRoot.children) layer.inert = layer !== top;
 }).observe(modalRoot, { childList: true });
@@ -2437,7 +2754,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'F11') { e.preventDefault(); if (!e.repeat) toggleFullscreen(); return; }
-  if (e.target.tagName === 'INPUT') {
+  if (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) {
     if (e.key === 'Escape') e.target.blur();
     return;
   }
@@ -2452,7 +2769,8 @@ window.addEventListener('keydown', (e) => {
   if (k === 'escape') {
     const emotes = ui.querySelector('[data-emotes]');
     if (e.repeat) return;
-    if (!emotes.classList.contains('hidden')) toggleEmotes(false);
+    if (quick.give) openQuickTrade(null);
+    else if (!emotes.classList.contains('hidden')) toggleEmotes(false);
     else if (app.buildMode) {
       app.buildMode = null;
       updateActions();
@@ -2462,6 +2780,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (modalRoot.children.length) return;
+  if (k === 'y' || k === 'n') {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
+    ui.querySelector(k === 'y' ? '[data-acc]:enabled' : '[data-dec]:enabled')?.click();
+    return;
+  }
   if (k === 'home') board.focusOverview();
   else if (k === 'r') doAction('roll');
   else if (k === 'e') doAction('end');

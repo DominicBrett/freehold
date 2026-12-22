@@ -11,7 +11,7 @@ async function table(options = {}) {
   const host = new HostSession({ online: false, profile: { name: 'Host', color: 'azure', avatar: 0 }, ...options });
   const inboxes = new Map();
   host.net = {};
-  for (const channel of ['welcome', 'chat', 'emote', 'lobby', 'state', 'err', 'kick']) {
+  for (const channel of ['welcome', 'chat', 'emote', 'lobby', 'state', 'err', 'kick', 'draft']) {
     host.net[channel] = [(message, target) => {
       for (const [id, inbox] of inboxes) {
         if (!target || target === id) inbox[channel]?.(structuredClone(message), { peerId: 'host' });
@@ -28,6 +28,7 @@ async function table(options = {}) {
       client.net[channel] = [null, (receive) => { inbox[channel] = receive; }];
     }
     client.net.act = [(action) => host.onRemoteAction(action, id)];
+    client.net.draft[0] = d => host.editCounter(d.id, d.active, host.seatOfPeer(id));
     client.net.chat[0] = (message) => host.onRemoteChat(message, id);
     client.net.emote[0] = (message) => host.onRemoteEmote(message, id);
     inbox.welcome = (message) => {
@@ -42,6 +43,87 @@ async function table(options = {}) {
   }
   return { host, join };
 }
+
+test('live roll counts survive reconnects without sharing private match stats', async () => {
+  const { host, join } = await table();
+  const guest = await join('guest');
+  host.start();
+  playFrom(host, 0);
+  assert.deepEqual(guest.view.rolls, Array(11).fill(0));
+  host.act({ type: 'roll' });
+  const [a, b] = host.view.dice;
+  assert.equal(guest.view.rolls[a + b - 2], 1);
+  assert.equal(guest.view.match, undefined);
+  host.onPeerLeave('guest');
+  const returned = await join('guest');
+  assert.deepEqual(returned.view.rolls, host.match.rolls);
+  assert.equal(returned.view.rolls.reduce((a, b) => a + b), 1);
+  host.leave();
+});
+
+test('counter editor status is private to the proposer and expires with its offer or seat', async () => {
+  const { host, join } = await table();
+  const guest = await join('guest'), other = await join('other');
+  host.start();
+  playFrom(host, 1, 'main');
+  host.state.players[1].hand.ore = 1;
+  host.state.players[2].hand.wool = 1;
+  const offer = { type: 'offerTrade', give: { ore: 1 }, want: { wool: 1 } };
+  guest.act(offer);
+  const { seq, trade: { id } } = host.state;
+  const updates = [];
+  guest.on('draft', (trade, seats) => updates.push([trade, seats]));
+  other.on('draft', assert.fail);
+  host.on('draft', assert.fail);
+  host.editCounter(id, true);
+  other.editCounter(id, true);
+  host.editCounter(id, false);
+  guest.editCounter(id, true);
+  assert.deepEqual(updates, [[id, [0]], [id, [0, 2]], [id, [2]]]);
+  assert.equal(host.state.seq, seq);
+  host.broadcastState();
+  assert.deepEqual(guest.view.drafting, [2]);
+  assert.equal(other.view.drafting, undefined);
+  other.act({ type: 'respondTrade', id, accept: true });
+  assert.deepEqual(guest.view.drafting, []);
+  other.editCounter(id, true);
+  host.onPeerLeave('other');
+  assert.deepEqual(guest.view.drafting, []);
+  host.editCounter(id, true);
+  guest.act(offer);
+  host.editCounter(id, true);
+  assert.deepEqual(guest.view.drafting, []);
+  assert.equal(updates.length, 5);
+  host.leave();
+});
+
+test('a bot that is going to counter shows as drafting until its reply arrives', () => {
+  const host = new HostSession({ online: false, profile: { name: 'Host', color: 'azure', avatar: 0 } });
+  host.addBot();
+  host.addBot();
+  host.scheduleBots = () => {};
+  host.start();
+  playFrom(host, 0, 'main');
+  const { players, bank } = host.state;
+  players[0].hand.timber = 1;
+  players[2].hand.wool = 3;
+  bank.timber -= 1;
+  bank.wool -= 3;
+  host.act({ type: 'offerTrade', give: { timber: 1 }, want: { ore: 1 } });
+  // Seat 1 has nothing to offer and answers first. Seat 2 is still composing.
+  assert.deepEqual(host.view.drafting, [2]);
+  let move = host.findBotMove();
+  assert.equal(move.seat, 1);
+  assert.equal(move.action.type, 'respondTrade');
+  host.apply(move.seat, move.action);
+  assert.deepEqual(host.view.drafting, [2]);
+  move = host.findBotMove();
+  assert.equal(move.seat, 2);
+  assert.equal(move.action.type, 'counterTrade');
+  host.apply(move.seat, move.action);
+  assert.deepEqual(host.view.drafting, []);
+  host.leave();
+});
 
 test('host and rejoining guest save the same match once from their own seats, including bot games', async () => {
   const { host, join } = await table({ online: true, turnTimer: 0, winPoints: 5 });
@@ -662,4 +744,18 @@ test('only the designated successor gets a private checkpoint and migration pres
   assert.deepEqual(promoted.state, game);
   assert.equal(promoted.view.players[0].hand, null);
   promoted.leave();
+});
+
+test('the directory tells a live table from a paused one', async () => {
+  let advert;
+  const directory = { setAdvert: a => { advert = a; }, closeAdvert() {} };
+  const { host } = await timedTable();
+  host.start();
+  const paused = HostSession.restore({ ...host.save(), online: true }, { directory });
+  paused.advertise();
+  assert.equal(advert.status, 'paused');
+  paused.resume();
+  assert.equal(advert.status, 'playing');
+  paused.leave();
+  host.leave();
 });

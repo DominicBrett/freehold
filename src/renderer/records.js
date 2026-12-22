@@ -26,7 +26,7 @@ function productionChart(hand) {
         <b>${number(hand[r])}</b></div>`).join('')}</div></section>`;
 }
 
-function diceChart(rolls) {
+export function diceChart(rolls) {
   const max = Math.max(...rolls, 1);
   return `<section><h3>${icon('roll')} Table rolls <small>${number(rolls.reduce((n, v) => n + v, 0))} rolls</small></h3>
     <div class="dice-chart">${rolls.map((n, i) => `

@@ -150,7 +150,7 @@ export function robber(atlas, mist) {
     side: THREE.DoubleSide,
     roughness: 0.83,
   });
-  weather(fabric, atlas);
+  weather(fabric, atlas, 1, 0.4);
   root.add(model(parts, fabric));
   winterClothes(root, fabric, mist);
   root.add(

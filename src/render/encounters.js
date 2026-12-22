@@ -17,6 +17,7 @@ export function shipPose(i, time, seed, ports, previous) {
 }
 
 const duration = { dolphins: 8, whale: 9, fish: 14 };
+const krakenWait = 9000;
 const clearance = { dolphins: 1.53, whale: 1.47, fish: 1.08 };
 
 export function swimPose(visit, age) {
@@ -39,6 +40,45 @@ export function divert(pose, visit, age) {
 }
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+// The merchant loses way over 2.8 seconds. Predict the exact place it
+// comes to rest so the arms, foam and wreckage stay fixed in the water.
+export function caughtTime(age) {
+  const t = Math.min(2.8, Math.max(0, age - 0.9));
+  return Math.min(age, 0.9) + t - t * t / 5.6;
+}
+
+export function planKraken(start, seed, ports, boats, camera) {
+  if (!camera || !ports.length) return;
+  const length = 12;
+  const calls = boats.map(b => b.call);
+  const forecast = Array.from({ length: length + 1 }, (_, age) =>
+    calls.map((call, i) => {
+      const pose = shipPose(i, start + age, seed, ports, call);
+      calls[i] = pose.call;
+      return pose;
+    }));
+  let best, score = -Infinity;
+  for (let i = 0; i < 5; i++) {
+    if (boats[i].sunkAt != null || forecast[0][i].speed < 0.95) continue;
+    const center = shipPose(i, start + caughtTime(length), seed, ports, boats[i].call);
+    const { x, z, yaw } = center;
+    if (center.speed < 0.95 || Math.hypot(x, z) < 5.75 ||
+        ports.some(p => distance(p.dock, center) < 1.25) ||
+        forecast.some(fleet => fleet.some((p, j) => j !== i && distance(p, center) < 1.68))) continue;
+    const v = new THREE.Vector3(x, 0.54, z).project(camera);
+    // Wait for open water clear of the journal, roster, trays and turn banner.
+    if (Math.abs(v.x) > 0.61 || v.y < -0.64 || v.y > 0.86 || Math.abs(v.z) > 1 ||
+        (v.y > 0.69 && Math.abs(v.x) < 0.28)) continue;
+    const merit = -Math.hypot(v.x, v.y);
+    if (merit > score) {
+      const side = Math.sign((camera.position.x - x) * Math.sin(yaw) + (camera.position.z - z) * Math.cos(yaw)) || 1;
+      best = { kind: 'kraken', start, length, ship: i, x, z, yaw, side };
+      score = merit;
+    }
+  }
+  return best;
+}
 
 export function planVisit(kind, start, seed, ports, boats, camera) {
   const length = duration[kind];
@@ -99,12 +139,25 @@ export class Encounters {
     this.visit = null;
     this.next = 7;
     this.queue = [];
+    this.nextKraken = null;
   }
 
   constructor() { this.reset(); }
 
   update(time, seed, ports, boats, camera) {
     if (this.visit && time >= this.visit.start + this.visit.length) this.visit = null;
+    // A four-minute grace period, then an average wait of two and a half hours.
+    // Roughly one 45-minute game in four sees an attack.
+    this.nextKraken ??= 240 - krakenWait * Math.log1p(-makeRand(seed ^ 0x5ea71)());
+    if (!this.visit && time >= this.nextKraken) {
+      const attack = planKraken(time, seed, ports, boats, camera);
+      if (attack) {
+        this.nextKraken = time + 1200 - krakenWait * Math.log1p(-makeRand(seed ^ Math.round(time * 1000))());
+        this.next = time + attack.length + 15;
+        return this.visit = attack;
+      }
+      this.nextKraken = time + 3;
+    }
     if (time < this.next) return this.visit;
     const rand = makeRand(seed ^ Math.round(time * 1000));
     if (!this.queue.length) {

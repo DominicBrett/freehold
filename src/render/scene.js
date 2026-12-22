@@ -7,58 +7,24 @@ import { RESOURCES, TERRAIN, PLAYER_COLORS } from '../game/constants.js';
 import * as D from './geo.js';
 import { TOP as TILE_TOP, canvasTexture } from './geo.js';
 import { landscape, MILL, mineEyes } from './terrain.js';
+import { snowfall, Flurry } from './winter.js';
+import { Angler, anglerSpot } from './fisher.js';
+import { tumbleweed } from './tumbleweed.js';
 import { createOptics } from './optics.js';
 import { ocean } from './ocean.js';
 import { robber } from './robber.js';
-import { highway, town, pier, mill, furnace } from './pieces.js';
+import { town, pier, mill, furnace, CITY_FLAG } from './pieces.js';
+import { highway, junction, armsAt, roadPreview } from './roads.js';
+import { CROWN, flag, flagCloth, flagMaterial } from './flag.js';
+import { air, WIND } from './air.js';
 import { Wildlife } from './life.js';
 import { Fireworks } from './fireworks.js';
 import { Traders } from './trade.js';
 import { seaTraffic } from './sea.js';
 import { terminal, harborOwner } from './harbor.js';
+import { COAST, coastRadius } from './coast.js';
 
-// Island outline: distance from the centre to the coast for a given angle.
-const COAST_N = 256;
-const COAST_MARGIN = 0.43;
-function inHex(px, py, h) {
-  const dx = Math.abs(px - h.x),
-    dy = Math.abs(py - h.y);
-  const k = Math.sqrt(3) / 2;
-  return dx <= k && dx * 0.5 + dy * k <= k;
-}
-const COAST = (() => {
-  const raw = [];
-  for (let i = 0; i < COAST_N; i++) {
-    const th = (i / COAST_N) * Math.PI * 2 - Math.PI;
-    const c = Math.cos(th),
-      sn = Math.sin(th);
-    let last = 0;
-    for (let t = 0; t < 7; t += 0.01) if (GEO.hexes.some((h) => inHex(c * t, sn * t, h))) last = t;
-    raw.push(last);
-  }
-  // smooth so the beach is rounded rather than jagged
-  const out = [];
-  for (let i = 0; i < COAST_N; i++) {
-    let sum = 0,
-      w = 0;
-    for (let k = -10; k <= 10; k++) {
-      const wt = 1 - Math.abs(k) / 11;
-      sum += raw[(i + k + COAST_N) % COAST_N] * wt;
-      w += wt;
-    }
-    out.push(
-      Math.max(raw[i], sum / w) + COAST_MARGIN + 0.056 * Math.cos(i * 0.44) + 0.038 * Math.sin(i * 0.85),
-    );
-  }
-  return out;
-})();
-export function coastRadius(theta) {
-  const f = ((theta + Math.PI) / (Math.PI * 2)) * COAST_N;
-  const i = Math.floor(f);
-  const a = COAST[((i % COAST_N) + COAST_N) % COAST_N],
-    b = COAST[(((i + 1) % COAST_N) + COAST_N) % COAST_N];
-  return a + (b - a) * (f - i);
-}
+export { coastRadius };
 
 export function colorHex(colorId) {
   return (PLAYER_COLORS.find((c) => c.id === colorId) || PLAYER_COLORS[0]).hex;
@@ -93,6 +59,87 @@ function brass(g) {
   }
   return gradient;
 }
+
+// Keep the number readable inside the red seal. The hood identifies the
+// blocked hex even when the pawn itself is hidden behind a mountain.
+function robberSeal(numbered) {
+  return canvasTexture(512, 512, g => {
+    g.translate(256, 256);
+    if (numbered) for (const [width, color] of [[40, '#200e13'], [28, '#ffcf76'], [19, '#ff3826']]) {
+      g.beginPath();
+      g.arc(0, 0, 137, 0, Math.PI * 2);
+      g.lineWidth = width;
+      g.strokeStyle = color;
+      g.stroke();
+    }
+    if (numbered) g.translate(104, -114);
+    else g.scale(1.6, 1.6);
+    const hood = new Path2D('M-86 65 L-66 -7 Q-54 -83 0 -89 Q54 -83 66 -7 L86 65 Q0 104 -86 65Z');
+    g.lineJoin = 'round';
+    g.lineWidth = 23;
+    g.strokeStyle = '#24131b';
+    g.stroke(hood);
+    g.lineWidth = 12;
+    g.strokeStyle = '#ffcd76';
+    g.stroke(hood);
+    g.fillStyle = '#cc261d';
+    g.fill(hood);
+    g.fillStyle = '#120f19';
+    g.fill(new Path2D('M-62 47 Q-49 -42 0 -53 Q49 -42 62 47 Q0 81 -62 47Z'));
+    g.fillStyle = '#ffedaf';
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.ellipse(23 * side, 3, 16, 10, -side * 0.34, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+}
+
+function crownTexture() {
+  return canvasTexture(256, 256, g => {
+    const path = new Path2D('M22 72 L81 116 L128 37 L175 116 L234 72 L205 206 L51 206Z');
+    g.lineJoin = 'round';
+    g.lineWidth = 34;
+    g.strokeStyle = '#1e1517';
+    g.stroke(path);
+    g.fillStyle = brass(g);
+    g.fill(path);
+    g.strokeStyle = '#fff3bc';
+    g.lineWidth = 8;
+    g.stroke(path);
+    g.fillStyle = '#683417';
+    g.fillRect(53, 170, 150, 11);
+  });
+}
+
+// A gabled house with a chimney, cut from the same brass as the crown.
+function houseTexture() {
+  return canvasTexture(256, 256, g => {
+    const path = new Path2D('M128 38 L166 72 L166 48 L192 48 L192 95 L226 126 L203 126 L203 207 L53 207 L53 126 L30 126Z');
+    g.lineJoin = 'round';
+    g.lineWidth = 32;
+    g.strokeStyle = '#1e1517';
+    g.stroke(path);
+    g.fillStyle = brass(g);
+    g.fill(path);
+    g.strokeStyle = '#fff3bc';
+    g.lineWidth = 7;
+    g.stroke(path);
+    g.fillStyle = '#683417';
+    g.fill(new Path2D('M111 206 L111 160 Q111 143 128 143 Q145 143 145 160 L145 206Z'));
+    g.fillRect(72, 142, 22, 23);
+    g.fillRect(162, 142, 22, 23);
+  });
+}
+
+// Light and air for each time of year, plus the dusk that falls for the
+// victory fireworks. Colours blend in linear space.
+const mood = (o) => ({ ...o, sun: new THREE.Color(o.sun), sky: new THREE.Color(o.sky), earth: new THREE.Color(o.earth), fill: new THREE.Color(o.fill), fog: new THREE.Color(o.fog) });
+const MOODS = {
+  day: mood({ sun: '#ffe6c0', sunlight: 5.08, sky: '#bad9ff', earth: '#d4a37d', ambient: 0.74, fill: '#adcfff', filling: 0.35, fog: '#bcd8e6', backdrop: 1, night: 0 }),
+  winter: mood({ sun: '#ffcf9c', sunlight: 3.05, sky: '#a4c3ff', earth: '#8f9fc6', ambient: 0.74, fill: '#8db2ff', filling: 0.44, fog: '#a3b7d2', backdrop: 0.72, night: 0.3 }),
+  dusk: mood({ sun: '#8ea8ff', sunlight: 0.82, sky: '#4767b4', earth: '#2c3158', ambient: 0.5, fill: '#5c79d6', filling: 0.26, fog: '#121b33', backdrop: 0.07, night: 1 }),
+};
 
 function numberTexture(n) {
   return canvasTexture(256, 256, (g) => {
@@ -247,15 +294,20 @@ export class BoardView {
     this.controls.addEventListener('change', () => this.clampPan());
 
     this.setupLights();
-    this.time = { value: 0 };
+    this.season = { on: false, falling: 0, mood: 0, dusk: 0 };
+    this.time = air.time;
     this.ocean = ocean(COAST, this.time);
     this.scene.add(this.ocean);
     this.groundMap = new THREE.TextureLoader().load('art/ground.png');
     this.groundMap.colorSpace = THREE.SRGBColorSpace;
     this.groundMap.anisotropy = 8;
-    this.traffic = seaTraffic(this.scene, this.groundMap, this.camera);
+    this.traffic = seaTraffic(this.scene, this.groundMap, this.camera,
+      this.ocean.material.uniforms.uMaelstrom.value, cue => this.onKraken?.(cue));
     this.traders = new Traders(this.scene);
-    D.weather(this.traders.mat, this.groundMap);
+    D.weather(this.traders.mat, this.groundMap, 1, 0.24);
+    this.snowfall = snowfall(this.scene);
+    this.flurry = new Flurry(this.scene);
+    this.traders.onLand = (x, y, z) => this.landingPuff(x, y, z);
 
     this.boardGroup = new THREE.Group();
     this.scene.add(this.boardGroup);
@@ -266,7 +318,8 @@ export class BoardView {
     this.fxGroup = new THREE.Group();
     this.scene.add(this.fxGroup);
 
-    this.pieceMeshes = { buildings: new Map(), roads: new Map() };
+    this.pieceMeshes = { buildings: new Map(), roads: new Map(), joints: new Map() };
+    this.flagMaterials = [flagMaterial(), flagMaterial(true)];
     this.animations = [];
     this.animated = [];
     this.mode = null;
@@ -287,6 +340,9 @@ export class BoardView {
     });
     this.robber = robber(this.groundMap, this.smokeTex);
     this.scene.add(this.robber);
+    this.seals = [robberSeal(false), robberSeal(true)];
+    this.symbols = { city: label(crownTexture(), 0.34, 0, 0, 0), settlement: label(houseTexture(), 0.3, 0, 0, 0) };
+    this.symbolMaterials = Object.values(this.symbols).map(s => s.material);
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -327,6 +383,7 @@ export class BoardView {
   setupLights() {
     const hemi = new THREE.HemisphereLight('#bad9ff', '#d4a37d', 0.74);
     this.scene.add(hemi);
+    this.hemi = hemi;
     const sun = new THREE.DirectionalLight('#ffe6c0', 5.08);
     sun.position.set(-9, 8.5, -4.5);
     sun.castShadow = true;
@@ -347,6 +404,7 @@ export class BoardView {
     const fill = new THREE.DirectionalLight('#adcfff', 0.35);
     fill.position.set(6, 4, 5);
     this.scene.add(fill);
+    this.fill = fill;
   }
 
   setQuality(high) {
@@ -370,21 +428,31 @@ export class BoardView {
     this.animations = [];
     D.disposeGroup(this.fxGroup, new Set([this.smokeTex, ...(this.iconCache?.values() || [])]));
     D.disposeGroup(this.boardGroup, new Set([this.groundMap, this.smokeTex]));
-    D.disposeGroup(this.signs);
+    D.disposeGroup(this.signs, new Set([...this.seals, ...this.symbolMaterials, ...this.symbolMaterials.map(m => m.map)]));
+    this.grove?.texture.dispose();
+    this.flurry.clear();
     this.animated = [];
     const rand = D.makeRand(board.seed);
     const statics = [];
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
     D.weather(mat, this.groundMap);
-    const { surfaces } = landscape(
+    const { surfaces, grove, lights } = landscape(
       this.boardGroup, board, rand, coastRadius, this.groundMap, statics, this.time,
     );
     this.surfaces = surfaces;
+    this.grove = grove;
+    this.garlands = lights;
     this.animated.push(mineEyes(this.boardGroup, board.seed, surfaces));
     this.wildlife = new Wildlife(this.boardGroup, board, surfaces, (...args) => this.dust(...args));
-    D.weather(this.wildlife.mat, this.groundMap);
+    D.weather(this.wildlife.mat, this.groundMap, 1, 0.16);
+    this.wildlife.onLand = (x, y, z) => this.landingPuff(x, y, z);
+    this.wildlife.dress(this.season.on);
     this.tokenMeshes = [];
     this.labels = [];
+    this.blocked = label(this.seals[0], 0.92, 0, 0, 0);
+    this.blocked.renderOrder = 4;
+    this.signs.add(this.blocked);
+    this.labels.push(this.blocked);
     for (const h of GEO.hexes) {
       const { terrain, number } = board.hexes[h.id];
       if (number) {
@@ -417,7 +485,11 @@ export class BoardView {
       this.signs.add(sign);
       this.labels.push(sign);
     }
+    this.angler = new Angler(this.boardGroup, this.wildlife.mat, this.ports, anglerSpot(board.harbors, board.seed), board.seed);
+    this.angler.dress(this.season.on);
     this.ports.sort((a, b) => a.angle - b.angle);
+    this.tumbleweed = tumbleweed(this.boardGroup, board, surfaces, this.wildlife.mat,
+      (x, y, z) => this.flurry.puff(x, y, z, [0.78, 0.62, 0.42], 5, 0.034));
     this.boardGroup.add(D.model(statics, mat));
     this.robber.visible = true;
     // a fresh board always starts with the Robber on the Dunes
@@ -447,7 +519,8 @@ export class BoardView {
     const key = kind + ':' + colorId;
     if (!this.pieceGeometry.has(key)) {
       const team = colorHex(colorId);
-      this.pieceGeometry.set(key, kind === 'road' ? highway(team) : town(team, kind === 'city'));
+      this.pieceGeometry.set(key, kind === 'road' ? highway(team)
+        : kind === 'preview' ? roadPreview(team) : town(team, kind === 'city'));
     }
     if (!this.materialCache.has(ghost)) {
       this.materialCache.set(
@@ -462,11 +535,53 @@ export class BoardView {
           emissive: ghost ? '#66512c' : '#000000',
         }),
       );
-      D.weather(this.materialCache.get(ghost), this.groundMap);
+      D.weather(this.materialCache.get(ghost), this.groundMap, 1, 0.72);
     }
     const m = D.model(this.pieceGeometry.get(key), this.materialCache.get(ghost));
     m.castShadow = !ghost;
+    if (kind === 'city') {
+      const cloth = 'flag:' + colorId;
+      if (!this.pieceGeometry.has(cloth))
+        this.pieceGeometry.set(cloth, flagCloth(colorHex(colorId), CITY_FLAG.width, CITY_FLAG.height, CROWN));
+      const colours = flag(this.pieceGeometry.get(cloth), this.flagMaterials[Number(ghost)]);
+      colours.castShadow = !ghost;
+      colours.position.set(CITY_FLAG.x, CITY_FLAG.y, CITY_FLAG.z);
+      m.userData.flag = colours;
+      m.add(colours);
+    }
     return m;
+  }
+
+  // Pave each corner where roads meet. A new road lands before its corners
+  // change, so the old paving stays in place until the stones touch down.
+  layJunctions(roads, buildings, colorOf, animate) {
+    const { joints } = this.pieceMeshes;
+    const due = performance.now() + 210;
+    for (const { id, edges } of GEO.vertices) {
+      const arms = buildings[id] ? [] : armsAt(id, roads, p => colorHex(colorOf(p)));
+      const key = arms.map(a => a.angle.toFixed(2) + a.team).join('|');
+      const current = joints.get(id);
+      if ((current?.key ?? '') === key) continue;
+      const lay = () => {
+        const latest = joints.get(id);
+        if (latest?.key !== key) return;
+        latest.mesh?.removeFromParent();
+        latest.mesh = null;
+        if (!arms.length) return joints.delete(id);
+        if (!this.pieceGeometry.has(key)) this.pieceGeometry.set(key, junction(arms));
+        const mesh = latest.mesh = D.model(this.pieceGeometry.get(key), this.materialCache.get(false));
+        mesh.position.set(GEO.vertices[id].x, TILE_TOP, GEO.vertices[id].y);
+        this.piecesGroup.add(mesh);
+      };
+      joints.set(id, { key, mesh: current?.mesh });
+      if (animate && (arms.length || edges.some(e => roads[e] != null))) {
+        this.animations.push(now => {
+          if (now < due) return false;
+          lay();
+          return true;
+        });
+      } else lay();
+    }
   }
 
   placeVertexMesh(m, vid) {
@@ -474,6 +589,8 @@ export class BoardView {
     m.position.set(v.x, TILE_TOP, v.y);
     const next = GEO.vertices[v.neighbors[0]];
     m.rotation.y = -Math.atan2(next.y - v.y, next.x - v.x);
+    // Turn the cloth back so that every flag on the island streams downwind.
+    if (m.userData.flag) m.userData.flag.rotation.y = -Math.atan2(WIND.z, WIND.x) - m.rotation.y;
   }
 
   placeEdgeMesh(m, eid) {
@@ -497,9 +614,12 @@ export class BoardView {
       const cur = this.pieceMeshes.buildings.get(vid);
       const key = b.type + ':' + b.owner;
       if (cur && cur.userData.key === key) continue;
-      if (cur) this.piecesGroup.remove(cur);
+      if (cur) this.removeBuilding(cur);
       const m = this.pieceMesh(b.type, colorOf(b.owner));
       m.userData.key = key;
+      m.userData.symbol = this.symbols[b.type].clone();
+      m.userData.symbol.visible = false;
+      this.signs.add(m.userData.symbol);
       this.placeVertexMesh(m, vid);
       this.piecesGroup.add(m);
       this.pieceMeshes.buildings.set(vid, m);
@@ -507,7 +627,7 @@ export class BoardView {
     }
     for (const [vid, m] of this.pieceMeshes.buildings) {
       if (!seen.has(vid)) {
-        this.piecesGroup.remove(m);
+        this.removeBuilding(m);
         this.pieceMeshes.buildings.delete(vid);
       }
     }
@@ -528,10 +648,12 @@ export class BoardView {
         this.pieceMeshes.roads.delete(eid);
       }
     }
+    this.layJunctions(state.roads, state.buildings, colorOf, this.animateNew);
     for (const port of this.ports) {
       const owner = harborOwner(port.edge, state.buildings);
       port.setOwner(owner == null ? null : colorHex(colorOf(owner)));
     }
+    this.angler.place(state.buildings, !this.animateNew);
     this.fireworks.sync(state, state.winner == null ? null : colorHex(colorOf(state.winner)));
     this.traders.sync(state);
     this.wildlife.sync(state);
@@ -539,16 +661,24 @@ export class BoardView {
     this.animateNew = true;
   }
 
+  removeBuilding(m) {
+    this.piecesGroup.remove(m);
+    m.userData.symbol?.removeFromParent();
+  }
+
   clearPieces() {
     this.fireworks.reset();
     this.traders.reset();
     this.wildlife?.reset();
     for (const port of this.ports || []) port.setOwner(null);
+    this.angler?.place({}, true);
     this.traffic.reset();
-    for (const m of this.pieceMeshes.buildings.values()) this.piecesGroup.remove(m);
+    for (const m of this.pieceMeshes.buildings.values()) this.removeBuilding(m);
     for (const m of this.pieceMeshes.roads.values()) this.piecesGroup.remove(m);
     this.pieceMeshes.buildings.clear();
     this.pieceMeshes.roads.clear();
+    for (const { mesh } of this.pieceMeshes.joints.values()) mesh?.removeFromParent();
+    this.pieceMeshes.joints.clear();
     this.animateNew = false;
     this.robberHex = null;
   }
@@ -604,14 +734,14 @@ export class BoardView {
     if (this.robberHex === hex) return;
     const prevHex = this.robberHex;
     this.robberHex = hex;
+    const h = GEO.hexes[hex];
+    this.blocked.material.map = this.seals[Number(!!this.tokenMeshes[hex])];
+    this.blocked.position.set(h.x, TILE_TOP + 0.13, h.y);
+    this.markRobber();
     const to = this.robberPos(hex);
     const winter = this.robber.userData.winter;
-    const cold = TERRAIN[this.board.hexes[hex].terrain].resource === 'ore';
+    const cold = this.season.on || TERRAIN[this.board.hexes[hex].terrain].resource === 'ore';
     winter.visible = false;
-    this.tokenMeshes?.forEach((t, i) => {
-      if (!t) return;
-      t.material.color.set(i === hex ? '#7d7466' : '#ffffff');
-    });
     if (!animate || prevHex == null) {
       winter.visible = cold;
       this.robber.position.copy(to);
@@ -710,7 +840,7 @@ export class BoardView {
       this.markerGroup.add(marker);
     }
     if (mode.ghost) {
-      this.ghost = this.pieceMesh(mode.ghost, mode.color, true);
+      this.ghost = this.pieceMesh(mode.ghost === 'road' ? 'preview' : mode.ghost, mode.color, true);
       this.ghost.visible = false;
       this.markerGroup.add(this.ghost);
     } else this.ghost = null;
@@ -750,14 +880,129 @@ export class BoardView {
   }
 
   onPointerUp(e) {
-    if (this.scenic || !this.mode || !this.downAt) return;
+    if (!this.downAt || !this.board || e.button !== 0) return;
     if (Math.hypot(e.clientX - this.downAt[0], e.clientY - this.downAt[1]) > 6) return; // was a drag
-    if (e.button !== 0) return;
-    const id = this.pickAt(e);
-    if (id != null) {
-      const cb = this.mode.onPick;
-      cb && cb(id);
+    // A build site always wins over whatever is growing or grazing on it.
+    if (this.mode && !this.scenic) {
+      const id = this.pickAt(e);
+      if (id != null) return this.mode.onPick?.(id);
     }
+    this.poke(e);
+  }
+
+  // Prod whatever is under the pointer: shake a tree, startle an animal.
+  poke(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const { ray } = this.raycaster;
+    // Shove things away from the viewer and slightly to one side.
+    const push = new THREE.Vector2(ray.direction.x, ray.direction.z).normalize()
+      .rotateAround(new THREE.Vector2(), (Math.random() - 0.5) * 1.3);
+    const sheep = this.wildlife.pick(ray), beast = this.traders.pick(ray);
+    const animal = (sheep?.depth ?? Infinity) <= (beast?.depth ?? Infinity) ? sheep : beast;
+    const limit = this.groundDepth(ray) + 0.12;
+    const tree = this.grove.pick(ray, Math.min(limit, (animal?.depth ?? Infinity) - 0.03));
+    if (tree) {
+      const shed = this.grove.shake(tree, push.x, push.y);
+      const floor = (x, z) => this.heightAt(x, z);
+      if (shed.length) for (const { tree: bare, amount } of shed) this.flurry.snow(bare, amount, floor, push.x, push.y);
+      else this.flurry.leaves(tree, floor, push.x, push.y);
+      this.onPoke?.(shed.length ? 'snow' : 'tree');
+      return tree;
+    }
+    if (!animal || animal.depth > limit) return null;
+    if (animal === sheep) this.wildlife.startle(sheep, -push.x, -push.y);
+    else this.traders.startle(beast);
+    this.onPoke?.(animal === sheep ? 'sheep' : 'cattle');
+    return animal;
+  }
+
+  heightAt(x, z) {
+    let best = GEO.hexes[0], gap = Infinity;
+    for (const h of GEO.hexes) {
+      const d = (h.x - x) ** 2 + (h.y - z) ** 2;
+      if (d < gap) { gap = d; best = h; }
+    }
+    return gap < 1 ? this.surfaces[best.id].height(x - best.x, z - best.y) : 0;
+  }
+
+  // How far a ray travels before it enters a hillside.
+  groundDepth(ray) {
+    const at = new THREE.Vector3();
+    const start = Math.max(0, (ray.origin.y - 1.15) / Math.max(0.001, -ray.direction.y));
+    for (let d = start; d < start + 9; d += 0.035) {
+      ray.at(d, at);
+      if (at.y < this.heightAt(at.x, at.z)) return d;
+      if (at.y < 0) return d;
+    }
+    return Infinity;
+  }
+
+  landingPuff(x, y, z) {
+    this.flurry.puff(x, y, z, air.snow.value > 0.3 ? [0.92, 0.95, 1.03] : [0.66, 0.62, 0.44]);
+  }
+
+  // ------------------------------------------------------------------------
+  // Options
+  // ------------------------------------------------------------------------
+
+  // Large symbols over the Robber and every building, off by default.
+  setMarks(on) {
+    this.marks = on;
+    this.markRobber();
+  }
+
+  markRobber() {
+    this.tokenMeshes?.forEach((t, i) => t?.material.color.set(i === this.robberHex ? (this.marks ? '#ccafa4' : '#8d8073') : '#ffffff'));
+  }
+
+  // Christmas on the island. Snow starts to fall, then settles on everything
+  // over the next quarter of a minute. Turning it off brings on the thaw.
+  setChristmas(on, instant = false) {
+    this.season.on = on;
+    if (instant) {
+      Object.assign(this.season, { falling: Number(on), mood: Number(on) });
+      air.snow.value = air.lights.value = Number(on);
+      this.grove?.settle(Number(on));
+    }
+    this.wildlife?.dress(on);
+    this.angler?.dress(on);
+    this.traders.dress(on);
+    if (this.robberHex != null && this.board) {
+      this.robber.userData.winter.visible = on || TERRAIN[this.board.hexes[this.robberHex].terrain].resource === 'ore';
+    }
+  }
+
+  climate(t, dt) {
+    const s = this.season, target = Number(s.on);
+    const ease = (v, to, up, down) => (v < to ? Math.min(to, v + dt / up) : Math.max(to, v - dt / down));
+    s.falling = ease(s.falling, target, 2.4, 1.6);
+    s.mood = ease(s.mood, target, 4.5, 3);
+    s.dusk = ease(s.dusk, Number(this.fireworks.dusk), 2.1, 3.4);
+    // Flakes have to reach the ground before they can lie.
+    if (s.on) { if (s.falling > 0.55) air.snow.value = Math.min(1, air.snow.value + dt / 16); }
+    else air.snow.value = Math.max(0, air.snow.value - dt / 5);
+    air.lights.value = ease(air.lights.value, target, 1.8, 0.7);
+    this.garlands.visible = air.lights.value > 0;
+    const w = D.smooth(0, 1, s.mood), n = D.smooth(0, 1, s.dusk);
+    const { day, winter, dusk } = MOODS;
+    const key = (k) => THREE.MathUtils.lerp(THREE.MathUtils.lerp(day[k], winter[k], w), dusk[k], n);
+    const tint = (c, k) => c.copy(day[k]).lerp(winter[k], w).lerp(dusk[k], n);
+    tint(this.sun.color, 'sun');
+    tint(this.hemi.color, 'sky');
+    tint(this.hemi.groundColor, 'earth');
+    tint(this.fill.color, 'fill');
+    tint(this.scene.fog.color, 'fog');
+    this.sun.intensity = key('sunlight');
+    this.hemi.intensity = key('ambient');
+    this.fill.intensity = key('filling');
+    this.scene.backgroundIntensity = key('backdrop');
+    air.night.value = key('night');
+    this.flurry.light.value = 1 - 0.72 * n;
+    this.grove.update(dt);
+    this.snowfall(t, dt, s.falling, this.camera, this.controls.target);
+    this.flurry.update(t, dt);
   }
 
   // ------------------------------------------------------------------------
@@ -836,7 +1081,10 @@ export class BoardView {
   }
 
   showProduction(state, roll) {
-    // float resource icons above each producing building
+    // Allocate only cards the bank actually paid, even on a partial city payout.
+    const payout = state.events.find(e => e.type === 'produce' && e.roll === roll);
+    if (!payout) return;
+    const remaining = payout.gains.map(hand => ({ ...hand }));
     let k = 0;
     GEO.hexes.forEach((h) => {
       const tile = state.board.hexes[h.id];
@@ -845,9 +1093,16 @@ export class BoardView {
       const r = TERRAIN[tile.terrain].resource;
       if (!r) return;
       for (const vid of h.vertices) {
-        if (!state.buildings[vid]) continue;
+        const building = state.buildings[vid];
+        if (!building) continue;
+        const hand = remaining[building.owner];
+        const count = Math.min(hand[r], building.type === 'city' ? 2 : 1);
+        hand[r] -= count;
         const v = GEO.vertices[vid];
-        this.floatIcon(r, (v.x + h.x) / 2, (v.y + h.y) / 2, k++ * 90);
+        for (let i = 0; i < count; i++) {
+          this.floatIcon(r, (v.x + h.x) / 2, (v.y + h.y) / 2, k * 90 + i * 350);
+        }
+        if (count) k++;
       }
     });
   }
@@ -858,6 +1113,15 @@ export class BoardView {
       const r = TERRAIN[state.board.hexes[hid].terrain].resource;
       if (r) this.floatIcon(r, (v.x + GEO.hexes[hid].x) / 2, (v.y + GEO.hexes[hid].y) / 2, i * 120);
     });
+  }
+
+  // Sink towards the horizon so that the fireworks fill the sky.
+  focusSky() {
+    const { clientWidth: width, clientHeight: height } = this.canvas;
+    const far = Math.max(1, (1.55 * height) / Math.max(1, width));
+    const side = this.camera.position.clone().sub(this.controls.target).setY(0).normalize();
+    if (!side.lengthSq()) side.set(0, 0, 1);
+    this.glide(side.multiplyScalar(10.4 * far).setY(3.5 * far), new THREE.Vector3(0, 1.28, 0), 2600, (t) => t * t * (3 - 2 * t));
   }
 
   focusOverview(animated = true) {
@@ -876,12 +1140,18 @@ export class BoardView {
       this.controls.update();
       return;
     }
+    this.glide(toPos, toTarget, 1200, (t) => 1 - Math.pow(1 - t, 3));
+  }
+
+  // The latest camera move always replaces the one before it.
+  glide(toPos, toTarget, duration, ease) {
     const fromPos = this.camera.position.clone();
     const fromT = this.controls.target.clone();
-    const start = performance.now();
+    const start = performance.now(), id = (this.gliding = (this.gliding ?? 0) + 1);
     this.animations.push((now) => {
-      const t = Math.min(1, (now - start) / 1200);
-      const e = 1 - Math.pow(1 - t, 3);
+      if (id !== this.gliding) return true;
+      const t = Math.min(1, (now - start) / duration);
+      const e = ease(t);
       this.camera.position.lerpVectors(fromPos, toPos, e);
       this.controls.target.lerpVectors(fromT, toTarget, e);
       return t >= 1;
@@ -958,6 +1228,9 @@ export class BoardView {
     this.traders.update(dt);
     this.fireworks.update(elapsed); // Stay in sync with the results timer on slower GPUs.
     this.robber.userData.breathe(dt);
+    this.climate(t, dt);
+    this.angler.update(t, dt);
+    this.tumbleweed.update(t, dt, this.robberHex);
     for (const update of this.animated) update(t, dt);
     // animations may start new animations (e.g. dust after a drop), so collect those separately
     const running = this.animations;
@@ -982,6 +1255,23 @@ export class BoardView {
       this.camera.updateMatrixWorld();
       const view = this.camera.matrixWorldInverse.elements;
       const focal = 0.5 * this.canvas.clientHeight * this.camera.projectionMatrix.elements[5];
+      // Fade the heraldry out as the detailed towers come into view.
+      const showMarks = this.marks ? D.smooth(6, 11, distance) : 0;
+      for (const material of this.symbolMaterials) material.opacity = showMarks;
+      for (const m of this.pieceMeshes.buildings.values()) {
+        const mark = m.userData.symbol, city = m.userData.key.startsWith('city');
+        mark.visible = showMarks > 0;
+        if (!mark.visible) continue;
+        mark.position.copy(m.position);
+        mark.position.y += city ? 0.45 : 0.33;
+        const { x, y, z } = mark.position;
+        const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
+        mark.scale.setScalar(THREE.MathUtils.clamp((city ? 24 : 21) * depth / focal, city ? 0.28 : 0.24, city ? 0.47 : 0.41));
+      }
+      const token = this.tokenMeshes[this.robberHex];
+      this.blocked.visible = !!this.marks && this.robberHex != null;
+      this.blocked.material.opacity = D.smooth(3.8, 7.5, distance);
+      if (token) this.blocked.position.copy(token.position);
       for (const sign of this.labels) {
         const { x, y, z } = sign.position;
         const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);

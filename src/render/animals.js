@@ -12,15 +12,44 @@ const breeds = {
   horse: { coat: '#874126', hip: 0.118, span: 0.059, width: 0.021, limb: 0.009, stride: 0.19 },
 };
 
+// A startled jump: crouch, spring with the legs tucked, land and settle.
+// Returns the offsets for a moment `u` seconds after the fright.
+export const FRIGHT = 0.68;
+export function startled(u) {
+  if (u <= 0 || u >= FRIGHT) return { lift: 0, pitch: 0, stretch: 1, tuck: 0, air: 0 };
+  const air = THREE.MathUtils.clamp((u - 0.075) / 0.36, 0, 1);
+  const lift = 4 * air * (1 - air);
+  const crouch = Math.sin(Math.PI * Math.min(1, u / 0.09)) * (u < 0.09 ? 1 : 0);
+  const land = u > 0.435 ? Math.exp(-(u - 0.435) * 13) * Math.cos((u - 0.435) * 27) : 0;
+  return {
+    lift, air: air > 0 && air < 1 ? 1 : 0,
+    pitch: 0.4 * Math.sin(TAU * air) * (1 - air * 0.4),
+    stretch: 1 + 0.13 * lift - 0.17 * crouch - 0.2 * land,
+    tuck: Math.sin(Math.PI * air) ** 2,
+  };
+}
+
+// Distance along a ray to an animal's body, or Infinity.
+const chest = new THREE.Vector3(), nearest = new THREE.Vector3();
+export function animalHit(ray, root, size, height = 0.088, radius = 0.092) {
+  chest.copy(root.position);
+  chest.y += height * size;
+  ray.closestPointToPoint(chest, nearest);
+  return nearest.distanceTo(chest) < radius * size ? nearest.distanceTo(ray.origin) : Infinity;
+}
+
+// Fair the profile through each station to round the shoulder and haunch.
+function fair(sections, count) {
+  const curve = new THREE.CatmullRomCurve3(sections.map(([x, y, h]) => new THREE.Vector3(x, y, h)));
+  const width = new THREE.CatmullRomCurve3(sections.map(([x, y, , w]) => new THREE.Vector3(x, y, w)));
+  return curve.getPoints(count).map(({ x, y, z }, i) => [x, y, z, width.getPoint(i / count).z]);
+}
+
 // Each section is longitudinal position, centre height, depth and half-width.
 // Use a continuous hide so shoulders, flank and rump share smooth normals.
 export function hide(sections, coat, fleece = false, subdivisions = 1) {
   if (subdivisions > 1) {
-    // Fair the profile through each station to round the shoulder and haunch.
-    const curve = new THREE.CatmullRomCurve3(sections.map(([x, y, h]) => new THREE.Vector3(x, y, h)));
-    const width = new THREE.CatmullRomCurve3(sections.map(([x, y, , w]) => new THREE.Vector3(x, y, w)));
-    const count = (sections.length - 1) * subdivisions;
-    sections = curve.getPoints(count).map(({ x, y, z }, i) => [x, y, z, width.getPoint(i / count).z]);
+    sections = fair(sections, (sections.length - 1) * subdivisions);
   }
   const g = new THREE.BufferGeometry(),
     points = [],
@@ -51,23 +80,52 @@ export function hide(sections, coat, fleece = false, subdivisions = 1) {
   return skin;
 }
 
+const trunks = {
+  bear: [
+    [-0.104, 0, 0, 0],
+    [-0.095, 0, 0.032, 0.035],
+    [-0.075, 0.005, 0.047, 0.05],
+    [-0.047, 0.002, 0.05, 0.052],
+    [-0.012, 0, 0.047, 0.05],
+    [0.02, 0.007, 0.054, 0.054],
+    [0.046, 0.016, 0.063, 0.054],
+    [0.066, 0.012, 0.057, 0.051],
+    [0.088, 0.006, 0.042, 0.041],
+    [0.105, 0.009, 0.02, 0.025],
+    [0.112, 0.01, 0, 0],
+  ],
+  beast: [
+    [-0.092, 0.008, 0, 0],
+    [-0.082, 0.008, 0.025, 0.023],
+    [-0.067, 0.008, 0.035, 0.031],
+    [-0.046, 0.006, 0.034, 0.031],
+    [-0.02, -0.002, 0.032, 0.029],
+    [0.01, -0.003, 0.036, 0.032],
+    [0.037, 0.001, 0.04, 0.034],
+    [0.057, 0.005, 0.038, 0.032],
+    [0.076, 0.004, 0.026, 0.023],
+    [0.081, 0.004, 0, 0],
+  ],
+};
+const cattleScale = [1.09, 1.12];
+
+// The centre height, depth and half-width of an animal's body at any point
+// along it, so that clothes can be cut to fit.
+export function girth(kind) {
+  const [tall, wide] = kind === 'cattle' ? cattleScale : [1, 1];
+  const line = fair(trunks[kind === 'bear' ? 'bear' : 'beast'], 120);
+  return (x) => {
+    const i = Math.max(1, line.findIndex((p) => p[0] >= x)), a = line[i - 1], b = line[i];
+    const [, y, h, w] = a.map((v, k) => THREE.MathUtils.lerp(v, b[k], (x - a[0]) / (b[0] - a[0])));
+    return [y * tall, h * tall, w * wide];
+  };
+}
+
 function torso(kind, fur) {
   if (kind === 'bear')
     return [
       hide(
-        [
-          [-0.104, 0, 0, 0],
-          [-0.095, 0, 0.032, 0.035],
-          [-0.075, 0.005, 0.047, 0.05],
-          [-0.047, 0.002, 0.05, 0.052],
-          [-0.012, 0, 0.047, 0.05],
-          [0.02, 0.007, 0.054, 0.054],
-          [0.046, 0.016, 0.063, 0.054],
-          [0.066, 0.012, 0.057, 0.051],
-          [0.088, 0.006, 0.042, 0.041],
-          [0.105, 0.009, 0.02, 0.025],
-          [0.112, 0.01, 0, 0],
-        ],
+        trunks.bear,
         fur,
         false,
         3,
@@ -88,22 +146,11 @@ function torso(kind, fur) {
   const horse = kind === 'horse';
   const trunk = [
     hide(
-      [
-        [-0.092, 0.008, 0, 0],
-        [-0.082, 0.008, 0.025, 0.023],
-        [-0.067, 0.008, 0.035, 0.031],
-        [-0.046, 0.006, 0.034, 0.031],
-        [-0.02, -0.002, 0.032, 0.029],
-        [0.01, -0.003, 0.036, 0.032],
-        [0.037, 0.001, 0.04, 0.034],
-        [0.057, 0.005, 0.038, 0.032],
-        [0.076, 0.004, 0.026, 0.023],
-        [0.081, 0.004, 0, 0],
-      ],
+      trunks.beast,
       fur,
       false,
       horse ? 2 : 4,
-    ).scale(1, horse ? 1 : 1.09, horse ? 1 : 1.12),
+    ).scale(1, ...(horse ? [1, 1] : cattleScale)),
   ];
   if (!horse) {
     // Tint the hide itself. Each coat has different markings on its flanks.
