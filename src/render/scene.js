@@ -11,7 +11,9 @@ import { snowfall, Flurry } from './winter.js';
 import { Angler, anglerSpot } from './fisher.js';
 import { tumbleweed } from './tumbleweed.js';
 import { createOptics } from './optics.js';
-import { ocean } from './ocean.js';
+import { ocean, waveMap } from './ocean.js';
+import { sky } from './sky.js';
+import { Shoal } from './shoal.js';
 import { robber } from './robber.js';
 import { town, pier, mill, furnace, CITY_FLAG } from './pieces.js';
 import { highway, junction, armsAt, roadPreview } from './roads.js';
@@ -25,6 +27,7 @@ import { seaTraffic } from './sea.js';
 import { terminal, harborOwner } from './harbor.js';
 import { COAST, coastRadius, seaPoint } from './coast.js';
 import { Ripples, splash } from './splash.js';
+import { markerCard, markerMaterial } from './markers.js';
 
 export { coastRadius };
 
@@ -32,13 +35,12 @@ export function colorHex(colorId) {
   return (PLAYER_COLORS.find((c) => c.id === colorId) || PLAYER_COLORS[0]).hex;
 }
 
-function easeOutBounce(t) {
-  const n1 = 7.5625,
-    d1 = 2.75;
-  if (t < 1 / d1) return n1 * t * t;
-  if (t < 2 / d1) return n1 * (t -= 1.5 / d1) * t + 0.75;
-  if (t < 2.5 / d1) return n1 * (t -= 2.25 / d1) * t + 0.9375;
-  return n1 * (t -= 2.625 / d1) * t + 0.984375;
+// Stone falls fast and settles once. LANDING is the moment of first contact.
+const LANDING = 210, SETTLED = 370;
+function fall(ms) {
+  if (ms < LANDING) return 1 - (ms / LANDING) ** 2;
+  const t = Math.min(1, (ms - LANDING) / (SETTLED - LANDING));
+  return 0.028 * 4 * t * (1 - t);
 }
 
 function disk(g, r, color) {
@@ -136,15 +138,24 @@ function houseTexture() {
 
 // Light and air for each time of year, plus the dusk that falls for the
 // victory fireworks. Colours blend in linear space.
-const mood = (o) => ({ ...o, sun: new THREE.Color(o.sun), sky: new THREE.Color(o.sky), earth: new THREE.Color(o.earth), fill: new THREE.Color(o.fill), fog: new THREE.Color(o.fog) });
+const mood = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? new THREE.Color(v) : v]));
 const MOODS = {
-  day: mood({ sun: '#ffe6c0', sunlight: 5.08, sky: '#bad9ff', earth: '#d4a37d', ambient: 0.74, fill: '#adcfff', filling: 0.35, fog: '#bcd8e6', backdrop: 1, night: 0 }),
-  winter: mood({ sun: '#ffcf9c', sunlight: 3.05, sky: '#a4c3ff', earth: '#8f9fc6', ambient: 0.74, fill: '#8db2ff', filling: 0.44, fog: '#a3b7d2', backdrop: 0.72, night: 0.3 }),
-  dusk: mood({ sun: '#8ea8ff', sunlight: 0.82, sky: '#4767b4', earth: '#2c3158', ambient: 0.5, fill: '#5c79d6', filling: 0.26, fog: '#121b33', backdrop: 0.07, night: 1 }),
+  day: mood({ sun: '#ffe6c0', sunlight: 5.08, sky: '#bad9ff', earth: '#d4a37d', ambient: 0.74, fill: '#adcfff', filling: 0.35, fog: '#a3cbe6', zenith: '#2f6fbe', glow: '#ffc88a', night: 0 }),
+  winter: mood({ sun: '#ffcf9c', sunlight: 3.05, sky: '#a4c3ff', earth: '#8f9fc6', ambient: 0.74, fill: '#8db2ff', filling: 0.44, fog: '#a9bcd6', zenith: '#5d80b4', glow: '#e0a67c', night: 0.3 }),
+  dusk: mood({ sun: '#8ea8ff', sunlight: 0.82, sky: '#4767b4', earth: '#2c3158', ambient: 0.5, fill: '#5c79d6', filling: 0.26, fog: '#1d2b42', zenith: '#070c19', glow: '#1c2636', night: 1 }),
 };
 
+// Tokens carry a margin for the soft shadow that seats them on the land.
+const TOKEN_MARGIN = 20;
+const TOKEN_SIZE = 0.46 * (1 + TOKEN_MARGIN / 128);
 function numberTexture(n) {
-  return canvasTexture(256, 256, (g) => {
+  return canvasTexture(256 + 2 * TOKEN_MARGIN, 256 + 2 * TOKEN_MARGIN, (g) => {
+    g.translate(TOKEN_MARGIN, TOKEN_MARGIN);
+    const shade = g.createRadialGradient(128, 136, 104, 128, 136, 139);
+    shade.addColorStop(0, '#02101699');
+    shade.addColorStop(0.55, '#0210163d');
+    shade.addColorStop(1, '#02101600');
+    disk(g, 148, shade);
     const hot = n === 6 || n === 8;
     const face = g.createRadialGradient(106, 67, 0, 128, 128, 118);
     face.addColorStop(0, hot ? '#bc4531' : '#244654');
@@ -185,7 +196,11 @@ function iconTexture(type, harbor = false) {
       g.lineJoin = 'round';
       g.strokeStyle = '#05181d';
       g.lineWidth = 23;
+      g.shadowColor = '#021016b0';
+      g.shadowBlur = 13;
+      g.shadowOffsetY = 4;
       g.stroke();
+      g.shadowColor = 'transparent';
       g.fillStyle = '#0b2027';
       g.fill();
       g.strokeStyle = brass(g);
@@ -260,14 +275,6 @@ export class BoardView {
 
     this.scene = new THREE.Scene();
     this.signs = new THREE.Scene();
-    this.scene.background = canvasTexture(4, 512, (g, w, h) => {
-      const grd = g.createLinearGradient(0, 0, 0, h);
-      grd.addColorStop(0, '#4f8fd0');
-      grd.addColorStop(0.55, '#9fcbe8');
-      grd.addColorStop(1, '#f3e2c0');
-      g.fillStyle = grd;
-      g.fillRect(0, 0, w, h);
-    });
     this.scene.fog = new THREE.Fog('#bcd8e6', 26, 70);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -277,7 +284,7 @@ export class BoardView {
     pmrem.dispose();
     this.scene.environmentIntensity = 0.08;
 
-    this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
+    this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 520);
     this.camera.position.set(0, 11.5, 9.2);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.target.set(0, TILE_TOP, 0.3);
@@ -285,7 +292,7 @@ export class BoardView {
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 1.85;
     this.controls.maxDistance = 24;
-    this.controls.maxPolarAngle = 1.17;
+    this.controls.maxPolarAngle = 1.36;
     this.controls.minPolarAngle = 0.15;
     this.controls.screenSpacePanning = false;
     this.controls.mouseButtons = {
@@ -294,13 +301,16 @@ export class BoardView {
       RIGHT: THREE.MOUSE.PAN,
     };
     this.controls.addEventListener('change', () => this.clampPan());
+    canvas.addEventListener('wheel', (e) => this.onWheel(e), { capture: true, passive: false });
 
     this.setupLights();
     this.season = { on: false, falling: 0, mood: 0, dusk: 0 };
     this.time = air.time;
     this.ripples = new Ripples();
-    this.ocean = ocean(COAST, this.time, this.ripples);
-    this.scene.add(this.ocean);
+    const waves = waveMap();
+    this.shoal = new Shoal(this.renderer);
+    this.ocean = ocean(COAST, this.time, this.ripples, waves, this.shoal.texture);
+    this.scene.add(this.ocean, sky(waves));
     this.groundMap = new THREE.TextureLoader().load('art/ground.png');
     this.groundMap.colorSpace = THREE.SRGBColorSpace;
     this.groundMap.anisotropy = 8;
@@ -459,7 +469,7 @@ export class BoardView {
     for (const h of GEO.hexes) {
       const { terrain, number } = board.hexes[h.id];
       if (number) {
-        const tok = label(numberTexture(number), 0.46, h.x, TILE_TOP + 0.13, h.y);
+        const tok = label(numberTexture(number), TOKEN_SIZE, h.x, TILE_TOP + 0.13, h.y);
         this.signs.add(tok);
         this.labels.push(tok);
         this.tokenMeshes[h.id] = tok;
@@ -495,6 +505,7 @@ export class BoardView {
       (x, y, z) => this.flurry.puff(x, y, z, [0.78, 0.62, 0.42], 5, 0.034));
     this.solids = D.model(statics, mat);
     this.boardGroup.add(this.solids);
+    this.shoal.trace(this.solids.geometry);
     this.robber.visible = true;
     // a fresh board always starts with the Robber on the Dunes
     this.robberHex = null;
@@ -534,15 +545,29 @@ export class BoardView {
           roughness: 0.74,
           side: THREE.DoubleSide,
           transparent: ghost,
-          opacity: ghost ? 0.68 : 1,
+          opacity: ghost ? 0.8 : 1,
           depthWrite: !ghost,
-          emissive: ghost ? '#66512c' : '#000000',
+          emissive: ghost ? '#3b2f1b' : '#000000',
         }),
       );
       D.weather(this.materialCache.get(ghost), this.groundMap, 1, 0.72);
     }
     const m = D.model(this.pieceGeometry.get(key), this.materialCache.get(ghost));
     m.castShadow = !ghost;
+    if (ghost) {
+      // Lay down its depth first, so the preview reads as one solid model and
+      // not as a tangle of see-through walls.
+      if (!this.veil) {
+        this.veil = this.materialCache.get(true).clone();
+        this.veil.onBeforeCompile = this.materialCache.get(true).onBeforeCompile;
+        this.veil.customProgramCacheKey = this.materialCache.get(true).customProgramCacheKey;
+        Object.assign(this.veil, { colorWrite: false, depthWrite: true });
+      }
+      const veil = new THREE.Mesh(m.geometry, this.veil);
+      veil.renderOrder = 5.5;
+      m.renderOrder = 6;
+      m.add(veil);
+    }
     if (kind === 'city') {
       const cloth = 'flag:' + colorId;
       if (!this.pieceGeometry.has(cloth))
@@ -560,7 +585,7 @@ export class BoardView {
   // change, so the old paving stays in place until the stones touch down.
   layJunctions(roads, buildings, colorOf, animate) {
     const { joints } = this.pieceMeshes;
-    const due = performance.now() + 210;
+    const due = performance.now() + LANDING;
     for (const { id, edges } of GEO.vertices) {
       const arms = buildings[id] ? [] : armsAt(id, roads, p => colorHex(colorOf(p)));
       const key = arms.map(a => a.angle.toFixed(2) + a.team).join('|');
@@ -691,33 +716,39 @@ export class BoardView {
     const y0 = m.position.y;
     m.position.y = y0 + 1.6;
     const start = performance.now();
+    let landed = false;
     this.animations.push((now) => {
-      const t = Math.min(1, (now - start) / 550);
-      m.position.y = y0 + 1.6 * (1 - easeOutBounce(t));
-      if (t >= 1) {
+      const ms = now - start;
+      m.position.y = y0 + 1.6 * fall(ms);
+      if (ms >= LANDING && !landed) {
+        landed = true;
         this.dust(m.position.x, y0, m.position.z);
-        return true;
+        this.grove.jolt(m.position.x, m.position.z);
       }
-      return false;
+      return ms >= SETTLED;
     });
   }
 
   dust(x, y, z) {
     const tex = this.smokeTex;
-    for (let i = 0; i < 7; i++) {
+    const count = 13;
+    for (let i = 0; i < count; i++) {
       const s = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: tex, color: '#e8dcc4', transparent: true, depthWrite: false }),
+        new THREE.SpriteMaterial({ map: tex, color: air.snow.value > 0.3 ? '#e9f0fa' : '#e3d5ba', transparent: true, depthWrite: false }),
       );
       s.position.set(x, y + 0.03, z);
       this.fxGroup.add(s);
-      const a = (i / 7) * Math.PI * 2;
-      const start = performance.now();
+      const a = ((i + 0.7 * Math.random()) / count) * Math.PI * 2;
+      const reach = 0.2 + 0.16 * Math.random(), size = 0.75 + 0.6 * Math.random();
+      const start = performance.now(), life = 620 + 380 * Math.random();
       this.animations.push((now) => {
-        const t = Math.min(1, (now - start) / 600);
-        s.position.set(x + Math.cos(a) * t * 0.25, y + 0.03 + t * 0.08, z + Math.sin(a) * t * 0.25);
-        const sc = 0.08 + t * 0.12;
+        const t = Math.min(1, (now - start) / life);
+        // Rolls outward quickly, then hangs and thins.
+        const out = 0.09 + reach * (1 - (1 - t) ** 3);
+        s.position.set(x + Math.cos(a) * out, y + 0.025 + t * 0.07 * size, z + Math.sin(a) * out);
+        const sc = (0.07 + 0.17 * (1 - (1 - t) ** 2)) * size;
         s.scale.set(sc, sc, 1);
-        s.material.opacity = (1 - t) * 0.8;
+        s.material.opacity = (1 - t) ** 1.6 * 0.62;
         if (t >= 1) {
           this.fxGroup.remove(s);
           s.material.dispose();
@@ -777,37 +808,20 @@ export class BoardView {
     // mode: {kind:'vertex'|'edge'|'hex', ids:[...], ghost:'settlement'|'city'|'road'|null, color, onPick}
     if (this.ghost) this.markerGroup.remove(this.ghost);
     this.ghost = null;
-    this.markerMat = null;
+    for (const material of this.markerMats ?? []) material.dispose();
+    this.markerMats = null;
     D.disposeGroup(this.markerGroup);
     this.mode = mode;
     this.hover = null;
     this.canvas.style.cursor = '';
     if (!mode) return;
-    const col = new THREE.Color(mode.color ? colorHex(mode.color) : '#ffffff');
-    const markerMat = new THREE.MeshBasicMaterial({
-      color: col.clone().lerp(new THREE.Color('#fff7d7'), 0.58),
-      toneMapped: false,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      depthTest: false,
-    });
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: '#092531',
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      depthTest: false,
-    });
-    this.markerMat = markerMat;
+    const col = mode.color ? colorHex(mode.color) : '#ffffff';
+    const [idle] = (this.markerMats = [false, true].map(lit => markerMaterial(mode.kind, col, lit)));
+    const card = markerCard(mode.kind);
     for (const id of mode.ids) {
-      let marker;
+      const marker = new THREE.Mesh(card, idle);
+      marker.raycast = () => {}; // Cards overlap. Only the hit shapes count.
       if (mode.kind === 'vertex') {
-        marker = new THREE.Mesh(new THREE.RingGeometry(0.067, 0.1, 28), markerMat);
-        marker.rotation.x = -Math.PI / 2;
-        const core = new THREE.Mesh(new THREE.CircleGeometry(0.068, 28), coreMat);
-        core.renderOrder = 6;
-        marker.add(core);
         const v = GEO.vertices[id];
         marker.position.set(v.x, TILE_TOP + 0.1, v.y);
         const hit = new THREE.Mesh(
@@ -817,7 +831,6 @@ export class BoardView {
         marker.add(hit);
         hit.userData.pickId = id;
       } else if (mode.kind === 'edge') {
-        marker = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.1), markerMat);
         this.placeEdgeMesh(marker, id);
         marker.position.y = TILE_TOP + 0.07;
         const hit = new THREE.Mesh(
@@ -827,13 +840,10 @@ export class BoardView {
         marker.add(hit);
         hit.userData.pickId = id;
       } else if (mode.kind === 'hex') {
-        marker = new THREE.Mesh(new THREE.RingGeometry(0.79, 0.83, 6, 1), markerMat);
-        marker.rotation.x = -Math.PI / 2;
-        marker.rotation.z = Math.PI / 6;
         const h = GEO.hexes[id];
         marker.position.set(h.x, TILE_TOP + 0.09, h.y);
         const hit = new THREE.Mesh(
-          new THREE.CircleGeometry(0.97, 6),
+          new THREE.CircleGeometry(0.97, 6).rotateZ(Math.PI / 6).rotateX(-Math.PI / 2),
           new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }),
         );
         marker.add(hit);
@@ -1029,7 +1039,9 @@ export class BoardView {
     this.sun.intensity = key('sunlight');
     this.hemi.intensity = key('ambient');
     this.fill.intensity = key('filling');
-    this.scene.backgroundIntensity = key('backdrop');
+    air.skyline.value.copy(this.scene.fog.color);
+    tint(air.zenith.value, 'zenith');
+    tint(air.sunGlow.value, 'glow');
     air.night.value = key('night');
     this.flurry.light.value = 1 - 0.72 * n;
     this.grove.update(dt);
@@ -1048,22 +1060,15 @@ export class BoardView {
       const tok = this.tokenMeshes[h.id];
       if (!tok) return;
       const start = performance.now();
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.3, 0.36, 40),
-        new THREE.MeshBasicMaterial({
-          color: h.id === this.robberHex ? '#ff6a4a' : '#fff3b0',
-          transparent: true,
-          depthWrite: false,
-        }),
-      );
-      ring.rotation.x = -Math.PI / 2;
+      // The whole field lights up along its border, then fades.
+      const ring = new THREE.Mesh(markerCard('hex'), markerMaterial('hex', h.id === this.robberHex ? '#e0301c' : '#ffb74a', true));
+      ring.renderOrder = 4;
       ring.position.set(h.x, TILE_TOP + 0.09, h.y);
       this.fxGroup.add(ring);
       this.animations.push((now) => {
-        const t = Math.min(1, (now - start) / 1400);
-        const s = 1 + t * 1.6;
-        ring.scale.set(s, s, s);
-        ring.material.opacity = 1 - t;
+        const t = Math.min(1, (now - start) / 1700);
+        ring.scale.setScalar(0.9 + 0.1 * (1 - (1 - Math.min(1, t * 4)) ** 3));
+        ring.material.uniforms.strength.value = D.smooth(0, 0.09, t) * (1 - D.smooth(0.4, 1, t));
         tok.position.y = TILE_TOP + 0.13 + Math.sin(Math.min(1, t * 2) * Math.PI) * 0.18;
         if (t >= 1) {
           this.fxGroup.remove(ring);
@@ -1180,6 +1185,7 @@ export class BoardView {
     const fromPos = this.camera.position.clone();
     const fromT = this.controls.target.clone();
     const start = performance.now(), id = (this.gliding = (this.gliding ?? 0) + 1);
+    this.zoomGoal = null;
     this.animations.push((now) => {
       if (id !== this.gliding) return true;
       const t = Math.min(1, (now - start) / duration);
@@ -1214,17 +1220,44 @@ export class BoardView {
   }
 
   zoom(direction) {
-    const target = this.controls.target;
-    const offset = this.camera.position.clone().sub(target);
-    offset.setLength(
-      THREE.MathUtils.clamp(
-        offset.length() * Math.pow(0.78, direction),
-        this.controls.minDistance,
-        this.controls.maxDistance,
-      ),
-    );
-    this.camera.position.copy(target).add(offset);
-    this.controls.update();
+    this.dolly(Math.pow(0.78, direction));
+  }
+
+  // The orbit controls jump a whole step for each notch of the wheel. Take the
+  // wheel over and let the camera travel to where the steps add up.
+  onWheel(e) {
+    if (!this.controls.enabled) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const pixels = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    this.dolly(Math.pow(0.95, -THREE.MathUtils.clamp(pixels, -300, 300) / 100));
+  }
+
+  dolly(factor) {
+    this.gliding = (this.gliding ?? 0) + 1; // Take over from any camera move.
+    const { minDistance, maxDistance } = this.controls;
+    this.zoomGoal = THREE.MathUtils.clamp((this.zoomGoal ?? this.controls.getDistance()) * factor, minDistance, maxDistance);
+  }
+
+  easeZoom(dt) {
+    if (this.zoomGoal == null) return;
+    const { target } = this.controls;
+    const offset = this.camera.position.clone().sub(target), from = offset.length();
+    let to = this.zoomGoal + (from - this.zoomGoal) * Math.exp(-10 * dt);
+    if (Math.abs(to - this.zoomGoal) < 0.001 * this.zoomGoal) {
+      to = this.zoomGoal;
+      this.zoomGoal = null;
+    }
+    this.camera.position.copy(target).addScaledVector(offset, to / from);
+  }
+
+  // Ride over the hills instead of cutting through them.
+  clearGround() {
+    const { position } = this.camera;
+    const floor = this.heightAt(position.x, position.z) + 0.17;
+    if (position.y >= floor) return;
+    position.y = floor;
+    this.camera.lookAt(this.controls.target);
   }
 
   setScenic(on) {
@@ -1273,16 +1306,23 @@ export class BoardView {
     if (this.robber.visible && this.robberHex != null && !this.animations.length) {
       this.robber.position.y = this.surfaces[this.robberHex].height(0.315, 0.105) + Math.sin(t * 2) * 0.012;
     }
-    if (this.markerMat && !this.scenic) {
-      this.markerMat.opacity = 0.89 + Math.sin(t * 3) * 0.1;
+    if (this.markerMats && !this.scenic) {
+      const [idle, lit] = this.markerMats;
+      idle.uniforms.strength.value = 0.9 + Math.sin(t * 2.2) * 0.08;
       for (const m of this.markerGroup.children) {
         if (m === this.ghost) continue;
-        const s = m.userData.pickId === this.hover ? 1.35 : 1 + Math.sin(t * 5) * 0.06;
-        m.scale.set(s, s, s);
+        const chosen = m.userData.pickId === this.hover;
+        m.material = chosen ? lit : idle;
+        m.visible = !(chosen && this.ghost); // The preview takes its place.
+        // Ease towards the pointer. Hexes only brighten, since they touch.
+        const goal = chosen && this.mode.kind !== 'hex' ? 1.22 : 1;
+        m.scale.setScalar(goal + (m.scale.x - goal) * Math.exp(-14 * dt));
       }
     }
     this.applyKeyboardPan(dt);
+    this.easeZoom(dt);
     this.controls.update();
+    this.clearGround();
     const distance = this.controls.getDistance();
     if (!this.scenic) {
       this.camera.updateMatrixWorld();

@@ -121,6 +121,20 @@ export class Grove {
     return shed;
   }
 
+  // Something heavy has come down close by. Everything near it shivers.
+  jolt(x, z) {
+    for (const tree of this.trees) {
+      const dx = tree.x - x, dz = tree.z - z, gap = Math.hypot(dx, dz);
+      const force = 1 - smooth(0.2, 0.62, gap);
+      if (force <= 0.02) continue;
+      const kick = (0.95 * force) / Math.sqrt(tree.h / 0.36) / Math.max(gap, 0.05);
+      tree.vx += dx * kick;
+      tree.vz += dz * kick;
+      tree.vp -= force * 0.8;
+      tree.awake = true;
+    }
+  }
+
   update(dt) {
     const target = air.snow.value;
     const drifting = target !== this.level;

@@ -167,7 +167,7 @@ function groundMesh(surfaces, radius, map, time) {
       );
     shader.fragmentShader =
       vars +
-      'uniform float clockTime, settled;\nfloat snowMask = 0.;\n' +
+      'uniform float clockTime, settled;\nfloat snowMask = 0., damp = 0.;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
@@ -209,6 +209,10 @@ function groundMesh(surfaces, radius, map, time) {
           base = mix(base, moss, meadow);
           base = mix(base, rock * vec3(1.,.88,.77), (1.-smoothstep(.32,.72,slope+.44*grit))*.94);
           base *= .59 + .41 * smoothstep(.018,.16, ground.y + .02*noise);
+          // Each wave leaves a dark, shining skirt as it drains away.
+          float swash = .016 * sin(clockTime*1.6 + atan(p.y,p.x)*11.);
+          damp = 1. - smoothstep(.012,.105, ground.y + .05*(noise-.25) + swash);
+          base *= 1. - .3*damp;
         }
         if (settled > 0.) {
           // Each biome keeps a signature through the snow: grass and wheat
@@ -236,6 +240,12 @@ function groundMesh(surfaces, radius, map, time) {
         diffuseColor.rgb = base;
         float clouds=sin(p.x*1.3-clockTime*.16)+cos(p.y*1.8+clockTime*.07)+sin(dot(p,vec2(2.,1.5))-clockTime*.22);
         diffuseColor.rgb *= 1.-.12*smoothstep(.55,2.6,clouds);
+      `,
+      ).replace(
+        '#include <roughnessmap_fragment>',
+        `
+        #include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, .44, damp * (1. - snowMask));
       `,
       ).replace(
         '#include <opaque_fragment>',

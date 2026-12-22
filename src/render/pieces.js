@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TAU, LAMP, box, column, beam, round, paint, finish, model } from './geo.js';
+import { TAU, LAMP, ASHLAR, box, column, beam, round, paint, finish, model } from './geo.js';
 import { barrel, crate } from './cargo.js';
 
 const oak = '#66432b',
@@ -108,7 +108,7 @@ export function town(team, city) {
       [0.036, 0.183, 0.304, 0.063],
     ]) {
       parts.push(
-        column(stone, x, H / 2, z, radius * 0.87, radius, H, 20),
+        column(ASHLAR, x, H / 2, z, radius * 0.87, radius, H, 28),
         column('#957453', x, 0.092, z, radius * 1.06, radius * 1.06, 0.02, 20),
         column('#a68763', x, H - 0.01, z, radius * 1.11, radius * 1.11, 0.036, 20),
         column('#af9670', x, H * 0.53, z, radius * 0.96, radius * 0.99, 0.009, 16),
@@ -169,7 +169,7 @@ export function town(team, city) {
 export function mill(group, parts, x, y, z, rand, mat) {
   const yaw = (rand() - 0.5) * 1.5;
   parts.push(
-    column(stone, x, y + 0.157, z, 0.062, 0.102, 0.35, 20),
+    column(ASHLAR, x, y + 0.157, z, 0.062, 0.102, 0.35, 28),
     column('#ce602f', x, y + 0.382, z, 0.009, 0.086, 0.121, 20),
     column('#dca354', x, y + 0.449, z, 0.005, 0.014, 0.043),
     column('#9c7652', x, y + 0.024, z, 0.101, 0.111, 0.047, 20),

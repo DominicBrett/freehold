@@ -11,6 +11,9 @@ export const smooth = (a, b, v) => THREE.MathUtils.smoothstep(v, a, b);
 // Windows share one exact tint. The surface shader lights them after sunset.
 export const LAMP = '#ffd17b';
 const lamp = new THREE.Color(LAMP);
+// Round towers of dressed stone use this tint, which marks them for coursing.
+export const ASHLAR = '#e2cda4';
+const ashlar = new THREE.Color(ASHLAR);
 
 // Reuse the granite's luminance for fine surface variation on small models.
 // Project in local space so the detail travels with each articulated part.
@@ -28,10 +31,11 @@ export function weather(material, atlas, strength = 1, cover = 0.94) {
       grainStrength: { value: strength },
       snowCover: { value: cover },
       lampTint: { value: lamp },
+      wallTint: { value: ashlar },
       settled: air.snow,
       night: air.night,
     });
-    const vars = 'varying vec2 detailPos; varying vec3 drift;\n';
+    const vars = 'varying vec2 detailPos; varying vec3 drift; varying vec4 shell;\n';
     shader.vertexShader =
       vars +
       shader.vertexShader.replace(
@@ -44,19 +48,43 @@ export function weather(material, atlas, strength = 1, cover = 0.94) {
         '#include <project_vertex>',
         `
       #include <project_vertex>
-      drift=vec3((modelMatrix*vec4(transformed,1.)).xz, normalize(mat3(modelMatrix)*normal).y);
+      vec3 placed=(modelMatrix*vec4(transformed,1.)).xyz;
+      drift=vec3(placed.xz, normalize(mat3(modelMatrix)*normal).y);
+      shell=vec4(normal.xz, position.y, placed.y);
     `,
       );
     shader.fragmentShader =
       vars +
-      'uniform sampler2D grainAtlas; uniform vec3 lampTint; uniform float grainStrength, snowCover, settled, night;\n' +
+      'uniform sampler2D grainAtlas; uniform vec3 lampTint, wallTint; uniform float grainStrength, snowCover, settled, night;\nfloat damp = 0.;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
       #include <color_fragment>
       vec2 detail=abs(fract(detailPos*2.7)-.5);
       float mottling=texture2D(grainAtlas,vec2(.35,.025)+detail*vec2(.593,.88)).g;
-      diffuseColor.rgb*=mix(1.,clamp(.66+1.38*mottling,.58,1.52),grainStrength);
+      float worn=clamp(.66+1.38*mottling,.58,1.52);
+      // Sea water darkens and polishes whatever stands in it.
+      damp=1.-smoothstep(.012,.085,shell.w+.03*(mottling-.25));
+      diffuseColor.rgb*=1.-.34*damp;
+      #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+      vec3 wall=abs(vColor.rgb-wallTint);
+      if (wall.r+wall.g+wall.b<.012) {
+        // Coursed ashlar. The normal of a round tower gives the angle around
+        // it, so the blocks follow the curve and break joint in every row.
+        const float HIGH=.0262, ROUND=13.;
+        float row=shell.z/HIGH, course=floor(row);
+        float turn=(atan(shell.y,shell.x)/6.2831853+.5)*ROUND+.5*mod(course,2.);
+        float block=mod(floor(turn),ROUND);
+        vec2 joint=vec2(fract(turn),fract(row));
+        joint=min(joint,1.-joint)*vec2(1.3*HIGH,HIGH);
+        float pixel=fwidth(shell.z)+1e-5, seen=1.-smoothstep(.2,.62,pixel/HIGH);
+        float mortar=1.-smoothstep(.0007,.0007+max(.0011,pixel),min(joint.x,joint.y));
+        float tone=fract(sin(dot(vec2(block,course),vec2(12.9898,78.233)))*43758.5453);
+        worn=mix(worn,mix(1.,worn,.5)*(.8+.34*tone),seen);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.56,.52,.48),mortar*seen);
+      }
+      #endif
+      diffuseColor.rgb*=mix(1.,worn,grainStrength);
       #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
       if (settled > 0.) {
         float bright=max(vColor.r,max(vColor.g,vColor.b)), dull=min(vColor.r,min(vColor.g,vColor.b));
@@ -68,6 +96,12 @@ export function weather(material, atlas, strength = 1, cover = 0.94) {
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.87,.96)*(.9+.42*mottling),bank);
       }
       #endif
+    `,
+      ).replace(
+        '#include <roughnessmap_fragment>',
+        `
+      #include <roughnessmap_fragment>
+      roughnessFactor=mix(roughnessFactor,.52,damp);
     `,
       ).replace(
         '#include <emissivemap_fragment>',

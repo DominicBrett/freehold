@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TAU, column, beam, canvasTexture, finish, model, makeRand, weather } from './geo.js';
-import { air } from './air.js';
+import { air, WIND } from './air.js';
 import { Grove, standing, GLOW, FIR_TREE, OAK, POPLAR, BUSH } from './grove.js';
 
 // Four cutouts in a single atlas. Intensity represents the light reaching
@@ -82,7 +82,7 @@ function wind(shader, time, grove, leafy = true) {
   shader.uniforms.windTime = time;
   shader.vertexShader =
     standing + 'varying float powder; varying vec3 bough; uniform float windTime;\n' +
-    (leafy ? 'attribute float bend, warmth; attribute vec4 lamp; varying float cosy; varying vec4 hung;\n' : '') +
+    (leafy ? 'attribute float bend, warmth; attribute vec4 lamp; varying float cosy, billow; varying vec4 hung;\n' : '') +
     shader.vertexShader.replace(
       '#include <begin_vertex>',
       `
@@ -96,7 +96,13 @@ function wind(shader, time, grove, leafy = true) {
       cosy = warmth;
       float gust = sin(position.x * 7. - windTime * 2.7 + position.z * 4.);
       float breeze = sin(position.z * 12. + position.x * 16. - windTime * 4.1);
-      transformed.xz += bend * vec2(.55 + .53 * gust + .23 * breeze, .26 * breeze);` : ''}
+      transformed.xz += bend * vec2(.55 + .53 * gust + .23 * breeze, .26 * breeze);
+      // Gusts cross the island as long fronts that press the crops down.
+      const vec2 lee = vec2(${WIND.x}, ${WIND.z});
+      float along = dot(position.xz, lee), across = dot(position.xz, vec2(-lee.y, lee.x));
+      billow = .5 + .5 * sin(along * 4.6 - windTime * 2.1 + 1.3 * sin(across * 2.7 + windTime * .23) + .6 * sin(along * 1.7));
+      billow *= billow * (.65 + .35 * sin(across * 1.3 - windTime * .31));
+      transformed.xz += bend * lee * billow * .75;` : ''}
     `,
     );
 }
@@ -281,7 +287,7 @@ export function vegetation(rand, time) {
         shader.uniforms.lit = lit;
         shader.uniforms.night = air.night;
         shader.fragmentShader = `
-          varying float powder, cosy; varying vec3 bough; varying vec4 hung;
+          varying float powder, cosy, billow; varying vec3 bough; varying vec4 hung;
           uniform float lit, night, windTime;
           float sprinkle(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         ` + shader.fragmentShader
@@ -298,6 +304,15 @@ export function vegetation(rand, time) {
           #include <color_fragment>
           float species = floor(vMapUv.x * 4.);
           float leafLight = texture2D(map, vMapUv).g;
+          if (species < 2.) {
+            // A card seen on edge is only a streak. Thin it out and let the
+            // sprays that face the viewer carry the canopy.
+            vec3 flat_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+            diffuseColor.a *= smoothstep(.0, .4, abs(dot(flat_, normalize(vViewPosition))));
+          } else {
+            // Bent ears turn their pale sides up as each gust goes by.
+            diffuseColor.rgb *= 1. + (species > 2.5 ? vec3(.3,.29,.24) : vec3(.15,.16,.08)) * (billow - .3) * vMapUv.y;
+          }
           if (powder > 0.) {
             // Snow loads the outer half of each bough first and thickens
             // inwards. Crops and turf keep their own colour underneath.
@@ -315,6 +330,11 @@ export function vegetation(rand, time) {
             `
           // The thin leaves transmit a little light in dense stands.
           outgoingLight += diffuseColor.rgb * mix(.06, .22, step(.75, vMapUv.x));
+          #if NUM_DIR_LIGHTS > 0
+            // Looking towards the sun, leaves light up from behind.
+            float through = pow(saturate(.5 - .5 * dot(normalize(vViewPosition), directionalLights[0].direction)), 3.);
+            outgoingLight += reflectedLight.directDiffuse * vec3(.9,.95,.3) * through * (1. - .7 * powder);
+          #endif
           if (lit > 0. && hung.w > .5) {
             // A small pool of candlelight on the needles beside each lamp.
             vec3 arm = bough - hung.xyz;

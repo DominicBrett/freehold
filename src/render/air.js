@@ -10,6 +10,10 @@ export const air = {
   lights: { value: 0 },
   // How far the light has faded. Windows and lanterns glow as it rises.
   night: { value: 0 },
+  // Colours of the sky overhead and at the horizon, and the glow around the sun.
+  zenith: { value: new Color() },
+  skyline: { value: new Color() },
+  sunGlow: { value: new Color() },
   // Firework bursts lighting the scene: position and strength, then colour.
   flash: { value: Array.from({ length: 3 }, () => new Vector4()) },
   flashTint: { value: Array.from({ length: 3 }, () => new Color(0, 0, 0)) },

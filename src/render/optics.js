@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { air } from './air.js';
+import { heavens, skyUniforms } from './sky.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 function screenPass(uniforms, fragmentShader) {
@@ -37,7 +38,8 @@ export function createOptics(renderer, camera, time) {
     samples: 4,
     depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
   });
-  const glow = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  const glow = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false,
+    generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const pixels = new THREE.Vector2();
   const minimum = new THREE.Vector2(1, 1);
   const texel = { value: new THREE.Vector2() };
@@ -72,12 +74,15 @@ export function createOptics(renderer, camera, time) {
       focal: { value: camera.projectionMatrix.elements[5] },
       night: air.night,
       settled: air.snow,
+      ...skyUniforms(),
     },
     /* glsl */ `
+    ${heavens}
     uniform sampler2D color, depth, glow;
     uniform vec2 texel, clip;
     uniform float focus, focal, time, night, settled;
     uniform mat4 worldMatrix, inverseProjection;
+    vec3 press(vec3 c) { return c / (1. + max(c.r,max(c.g,c.b))); }
     float distanceAt(vec2 uv) {
       return clip.x * clip.y / mix(clip.y, clip.x, texture2D(depth,uv).r);
     }
@@ -90,15 +95,18 @@ export function createOptics(renderer, camera, time) {
     float contact(float z) {
       float pixel = 2. * texel.y * z / focal;
       float ao = 0.;
-      vec2 dir = vec2(1.,0.);
-      for(int i=0; i<8; i++) {
-        float r = pixel + .118 * pow((float(i)+.3)/8.,1.65);
+      // Enough steps, turned a little from pixel to pixel, that a thin post
+      // casts one soft shade and not a row of faint copies.
+      float turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
+      vec2 dir = vec2(cos(turn*.18), sin(turn*.18));
+      for(int i=0; i<14; i++) {
+        float r = pixel + .118 * pow((float(i)+.3)/14.,1.65);
         vec2 stepUV = round(dir * (r / pixel)) * texel;
         float h = horizon(st+stepUV,z,r) + horizon(st-stepUV,z,r);
         ao += max(0.,h-.09);
         dir = mat2(-.73737,.67549,-.67549,-.73737) * dir;
       }
-      return min(.59, ao * .087);
+      return min(.59, ao * .05);
     }
     void main() {
       float z = distanceAt(st);
@@ -113,14 +121,37 @@ export function createOptics(renderer, camera, time) {
           dir = mat2(.5,.866,-.866,.5) * dir;
         }
         c /= 7.;
+      } else {
+        // Recover the fine detail that resolving the samples softens. Work on
+        // compressed values and stay within the neighbours, so that bright
+        // edges gain no outline.
+        vec3 n = press(texture2D(color,st+vec2(0.,texel.y)).rgb), s = press(texture2D(color,st-vec2(0.,texel.y)).rgb);
+        vec3 e = press(texture2D(color,st+vec2(texel.x,0.)).rgb), w = press(texture2D(color,st-vec2(texel.x,0.)).rgb);
+        vec3 m = press(c), low = min(m,min(min(n,s),min(e,w))), high = max(m,max(max(n,s),max(e,w)));
+        // Ease off where contrast is already strong.
+        vec3 room = 1. - smoothstep(.05,.42,high-low);
+        m = clamp(m + (m - .25*(n+s+e+w)) * (.2 + .5*room), low - .012, high + .012);
+        c = max(m,0.) / max(1. - max(m.r,max(m.g,m.b)), .02);
       }
       vec3 blurred = vec3(0.);
       vec2 radius = vec2(texel.x/texel.y,1.) * .007;
       for(int i=-1; i<=1; i++) {
         for(int j=-1; j<=1; j++) {
-          blurred += texture2D(glow, st + radius * vec2(i,j)).rgb;
+          // Weighted towards the middle, so an ember glows round and not square.
+          float weight = i == 0 ? (j == 0 ? 2.4 : 1.15) : j == 0 ? 1.15 : .5;
+          blurred += weight * textureLod(glow, st + radius * vec2(i,j), 1.).rgb;
         }
       }
+      // A fainter, much wider bloom gives bright things a natural falloff.
+      vec3 veil = vec3(0.);
+      vec2 arm = vec2(1.,0.);
+      for(int i=0; i<10; i++) {
+        // Thin out towards the rim, or the glow ends in a visible edge.
+        float reach = 1.2 + .95*float(i);
+        veil += 1.75 * exp(-reach*reach/32.) * textureLod(glow, st + radius * arm * reach, 2.3 + .1*float(i)).rgb;
+        arm = mat2(-.73737,.67549,-.67549,-.73737) * arm;
+      }
+      blurred = .7 * blurred + .2 * veil;
       float ao = contact(z);
       c *= 1. - ao * vec3(1.,.94,.84);
       // Project one moving bank of clouds onto land, vessels and vegetation.
@@ -134,9 +165,12 @@ export function createOptics(renderer, camera, time) {
       // Lamps bleed further into the dark than they do at noon.
       c += blurred * mix(vec3(.018,.015,.011), vec3(.036,.034,.032), night);
       // Aerial perspective follows the orbit target so the overview stays clear.
-      float air = smoothstep(.12, 11. + .78 * focus, z - focus);
-      vec3 distant = mix(vec3(.43,.60,.72), vec3(.56,.65,.79), settled);
-      c = mix(c, distant * mix(1., .1, night), air * .42);
+      // The sky needs none, and the open sea brings its own. Allow for depth
+      // being sampled off the pixel's centre, which lifts the furthest water.
+      vec3 view = normalize(mat3(worldMatrix) * ray);
+      float air = smoothstep(.12, 11. + .78 * focus, z - focus) * step(z, clip.y * .98)
+                * (1. - smoothstep(7., 16., length(world.xz)) * (1. - smoothstep(.02,.12,world.y - .0012*z)));
+      c = mix(c, heavens(vec3(view.x, .03, view.z)) * .92, air * .36);
       gl_FragColor = vec4(c,1.);
       #include <tonemapping_fragment>
       // Cool open shade, warm highlights, gentle toe.
@@ -146,6 +180,9 @@ export function createOptics(renderer, camera, time) {
       rgb += vec3(.002,.008,.015) * (1.-smoothstep(0.,.25,luma));
       gl_FragColor.rgb = rgb;
       #include <colorspace_fragment>
+      // Break up the banding that smooth skies show on 8-bit displays.
+      float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
+      gl_FragColor.rgb += (grain - .5) / 255.;
     }`,
   );
   return {

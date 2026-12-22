@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { makeRand, smooth } from './geo.js';
 import { air } from './air.js';
 import { RIPPLES } from './splash.js';
+import { heavens, skyUniforms } from './sky.js';
+import { Shoal } from './shoal.js';
 
 // A periodic height field, its two derivatives, and a network of caustics.
 // Reuse the same mipmapped texture for several wave scales and directions.
-function waveMap() {
+export function waveMap() {
   const rand = makeRand(721);
   const size = 256;
   const heights = new Float32Array(size * size);
@@ -53,12 +55,37 @@ function waveMap() {
   map.generateMipmaps = true;
   map.magFilter = THREE.LinearFilter;
   map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.anisotropy = 8;
   map.needsUpdate = true;
   return map;
 }
 
-export function ocean(coast, time, ripples) {
-  const plane = new THREE.PlaneGeometry(160, 160, 200, 200).rotateX(-Math.PI / 2);
+// A disc that runs out to the horizon. Rings are close together around the
+// island, where the swell has a shape, and spread out where it is only haze.
+const REACH = 460;
+export function seaGeometry(spokes = 180) {
+  const pos = [], index = [], radii = [0.01];
+  for (let r = 3.2; r < REACH; r += Math.max(0.42, (r - 24) * 0.12)) radii.push(r);
+  radii.push(REACH);
+  radii.forEach((r, k) => {
+    for (let j = 0; j < spokes; j++) {
+      const a = ((j + (k % 2) * 0.5) * 2 * Math.PI) / spokes;
+      pos.push(Math.cos(a) * r, 0, Math.sin(a) * r);
+      if (!k) continue;
+      const i = k * spokes + j, next = k * spokes + (j + 1) % spokes;
+      const under = i - spokes, beside = next - spokes;
+      if (k % 2) index.push(i, under, beside, i, beside, next);
+      else index.push(i, under, next, next, under, beside);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => Number(i % 3 === 1)), 3));
+  g.setIndex(index);
+  return g;
+}
+
+export function ocean(coast, time, ripples, waves, shoal) {
   const radius = new THREE.DataTexture(
     Uint8Array.from(coast, (r) => Math.round((r * 255) / 8)),
     coast.length,
@@ -70,10 +97,11 @@ export function ocean(coast, time, ripples) {
   radius.needsUpdate = true;
   const material = new THREE.ShaderMaterial({
     lights: true,
-    fog: true,
     uniforms: {
-      ...THREE.UniformsUtils.merge([THREE.UniformsLib.lights, THREE.UniformsLib.fog]),
-      uWaves: { value: waveMap() },
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+      ...skyUniforms(),
+      uWaves: { value: waves },
+      uShoal: { value: shoal },
       uCoast: { value: radius },
       uMaelstrom: { value: new THREE.Vector4(0, 0, 0, 0) },
       uTime: time,
@@ -82,7 +110,6 @@ export function ocean(coast, time, ripples) {
     },
     vertexShader: /* glsl */ `
       #include <common>
-      #include <fog_pars_vertex>
       #include <shadowmap_pars_vertex>
       uniform float uTime;
       varying vec3 sea;
@@ -95,14 +122,16 @@ export function ocean(coast, time, ripples) {
         vec3 swell = vec3(.066,.045,.023);
         vec3 grad = -cos(phase)*swell;
         slope = vec2(dot(grad, vec3(.88,-.63,1.53)),dot(grad,vec3(.35,1.29,-1.62)));
-        float height = dot(sin(phase),swell) * mix(.12, 1.,smoothstep(9.,14.,length(p)));
+        // The swell lies down before the horizon, which has to stay level.
+        float calm = 1. - smoothstep(26.,90.,length(p));
+        slope *= calm;
+        float height = dot(sin(phase),swell) * mix(.12, 1.,smoothstep(9.,14.,length(p))) * calm;
         vec4 worldPosition = modelMatrix * vec4(p.x, height, p.y, 1.);
         sea = worldPosition.xyz;
         vec4 mvPosition = viewMatrix * worldPosition;
         vec3 transformedNormal = normalMatrix * normal;
         gl_Position = projectionMatrix * mvPosition;
         #include <shadowmap_vertex>
-        #include <fog_vertex>
       }`,
     fragmentShader: /* glsl */ `
       #include <common>
@@ -110,9 +139,9 @@ export function ocean(coast, time, ripples) {
       #include <lights_pars_begin>
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
-      #include <fog_pars_fragment>
+      ${heavens}
       uniform float uTime;
-      uniform sampler2D uWaves, uCoast;
+      uniform sampler2D uWaves, uCoast, uShoal;
       uniform vec4 uMaelstrom, flash[3], ripple[${RIPPLES}];
       uniform vec3 flashTint[3];
       uniform float settled, night;
@@ -128,7 +157,14 @@ export function ocean(coast, time, ripples) {
         vec4 swell = texture2D(uWaves, p * .154 + vec2(.009,-.013)*t);
         vec4 chop = texture2D(uWaves, turn*p*vec2(.27,.44) - vec2(.018,.023)*t + swell.b*.051);
         vec4 fine = texture2D(uWaves, p*vec2(.52,.94) + vec2(.032,-.048)*t + chop.b*.036);
-        vec2 tilt = slope + .28*(swell.rg-.5) + .32*((chop.rg-.5)*turn) + .21*(fine.rg-.5);
+        float range = length(cameraPosition - sea);
+        // Cat's paws: broad patches where the breeze roughens the water.
+        float gusts = .6*texture2D(uWaves, p*.017 + vec2(-.004,.0025)*t).b + .4*texture2D(uWaves, turn*p*.043 - .003*t).b;
+        float rough = mix(.88, 1.14, smoothstep(.36,.64,gusts));
+        // Swells and the repeats in the wave map would line up in the distance.
+        float still = smoothstep(13.,46.,range);
+        vec2 tilt = slope * (1.-still)
+                  + rough * (.28*(swell.rg-.5)*(1.-.9*still) + (.32*((chop.rg-.5)*turn) + .21*(fine.rg-.5)) * (1.-.6*still));
         // Rings from a splash: a short train of waves behind a moving front.
         float crests = 0., churn = 0.;
         for (int i=0; i<${RIPPLES}; i++) {
@@ -150,7 +186,7 @@ export function ocean(coast, time, ripples) {
           vec2 border = abs(vDirectionalShadowCoord[0].xy - .5);
           shadow = mix(shadow, 1., smoothstep(.44,.5,max(border.x,border.y)));
         #endif
-        float shimmer = swell.b*.43 + chop.b*.35 + fine.b*.22;
+        float shimmer = mix(swell.b*.43 + chop.b*.35 + fine.b*.22, .32 + .36*gusts, still);
         float shelf = texture2D(uWaves, p*.34 + tilt*.032).b;
         float depth = shore + .74*(shelf-.5) + .22*(shimmer-.5);
         vec3 water = mix(vec3(.16,.58,.44),vec3(.012,.34,.31),smoothstep(-.12,.69,depth));
@@ -162,13 +198,21 @@ export function ocean(coast, time, ripples) {
         water += vec3(.12,.24,.16)*sunlit*lace*(.35+chop.a);
         // A shallow front sweeps up the beach, trailing broken ribbons of foam.
         vec4 bubbles = texture2D(uWaves,p*2.4 + .07*t + .16*chop.b);
+        // Water laps around every rock and pile that breaks the surface.
+        vec2 banked = texture2D(uShoal, ${Shoal.at('p')}).rg;
+        water *= 1. - .5*banked.r*(1.-.4*sunlit);
         float wash = shore + .115*(swell.b-.5) + .13*(fine.b-.5) + .043*(bubbles.b-.5) + .046*sin(t*1.6+angle*11.);
         float wave = cos(wash*21. + 2.28*t + swell.b*4.);
         float foam = (1.-smoothstep(.015,.225,wash)) * (.36+.64*smoothstep(.22,.75,shimmer+fine.a*.31));
         foam += (1.-smoothstep(.13,.82,wash))*smoothstep(.46,1.,wave)
               * smoothstep(.45,.97,chop.b+.21*lace+.19*fine.a+.12*bubbles.a);
+        float surge = banked.g + .085*sin(t*1.7 + p.x*3.1 + p.y*2.3) + .2*(fine.b-.5) + .15*(bubbles.b-.5);
+        foam += .95*smoothstep(.16,.42,surge) * smoothstep(.03,.12,banked.g);
         foam *= .36 + .68*smoothstep(.22,.81,bubbles.b+.36*bubbles.a);
-        foam += smoothstep(.84,.97,shimmer)*.42;
+        // Whitecaps break up into lace close by and thin out in the distance.
+        float crest = smoothstep(.79,.95,shimmer + .1*(rough-1.));
+        foam += crest * mix(.2, .62*smoothstep(.36,.86,bubbles.b*.72+bubbles.a*.42+.1*fine.a), 1.-smoothstep(5.,13.,range))
+              * (1.-smoothstep(24.,60.,range));
         foam += .3*crests + .8*churn*smoothstep(.2,.75,bubbles.b+.3*bubbles.a);
         water = mix(water,vec3(.88,1.04,1.03),min(1.,foam));
         float ice = 0.;
@@ -212,16 +256,23 @@ export function ocean(coast, time, ripples) {
             water = mix(water,deep,pull * (1.-smoothstep(1.,1.92,eddy)));
           }
         }
+        // Night falls on the water itself. The sky it mirrors is dark already.
+        water *= mix(vec3(1.), vec3(.062,.092,.2), night);
         float fresnel = pow(1.-saturate(dot(eye,n)),4.);
-        vec3 reflection = mix(vec3(.24,.48,.77),vec3(.93,.89,.75),saturate(.85-reflect(-eye,n).y));
-        reflection = mix(reflection, vec3(.62,.68,.8), .7*settled);
-        water = mix(water,reflection,(.019+.83*fresnel)*(1.-.85*ice));
+        // Waves seen edge-on turn their faces towards the higher, deeper sky.
+        vec3 bounce = reflect(-eye,n);
+        bounce.y = abs(bounce.y) + .05 + .11*smoothstep(4.,40.,range);
+        vec3 reflection = heavens(normalize(bounce));
+        water = mix(water,reflection,(.019+.76*fresnel)*(1.-.85*ice)*(1.-.75*min(1.,foam)));
         water *= mix(vec3(.26,.48,.53),vec3(1.),shadow);
         vec3 halfVec = normalize(eye + normalize(vec3(-.60,.88,-.58)));
         float glint = max(0.,dot(halfVec,n));
+        // Close to, the finest ripples split each glint into sparks.
+        float close = 1.-smoothstep(3.,11.,range);
+        vec3 facet = normalize(vec3(n.x,n.y,n.z) + close*.3*vec3(bubbles.r-.5,0.,bubbles.g-.5));
+        float spark = max(0.,dot(halfVec,facet));
         // Moonlight takes over the glitter path after dark.
-        water *= mix(vec3(1.), vec3(.062,.092,.2), night);
-        water += mix(vec3(1.,.84,.57), vec3(.42,.55,.9)*.1, night) * shadow * (1.-.9*ice) * (.069*pow(glint,70.) + 1.94*pow(glint,1024.));
+        water += mix(vec3(1.,.84,.57), vec3(.42,.55,.9)*.1, night) * shadow * (1.-.9*ice) * (.069*pow(glint,70.) + 1.94*pow(spark,1024.));
         // Bursts overhead smear across the waves and light the water below.
         for (int i=0; i<3; i++) {
           if (flash[i].w < .004) continue;
@@ -230,13 +281,16 @@ export function ocean(coast, time, ripples) {
           float shine = max(0., dot(normalize(ray/gap + eye), normalize(vec3(n.x*1.7,n.y,n.z*1.7))));
           water += flashTint[i] * flash[i].w * (.5*pow(shine,34.) + 1.5*pow(shine,240.) + .085*max(0.,n.y)) / (1. + .1*gap*gap);
         }
+        // Haze gathers with distance until the sea becomes the sky.
+        float haze = 1. - exp(-pow(max(0.,range-15.)*.0125, 1.2));
+        haze = max(haze, smoothstep(230.,430.,range));
+        water = mix(water, heavens(vec3(-eye.x,0.,-eye.z)), haze);
         gl_FragColor = vec4(water,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-        #include <fog_fragment>
       }`,
   });
-  const mesh = new THREE.Mesh(plane, material);
+  const mesh = new THREE.Mesh(seaGeometry(), material);
   mesh.receiveShadow = true;
   return mesh;
 }

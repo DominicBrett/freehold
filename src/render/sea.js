@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeRand, canvasTexture, weather } from './geo.js';
+import { makeRand, canvasTexture, smooth, weather } from './geo.js';
 import { ship } from './ship.js';
 import { birds } from './birds.js';
 import { battle } from './patrol.js';
@@ -9,13 +9,34 @@ import { kraken } from './kraken.js';
 
 export function seaTraffic(scene, atlas, camera, vortex = new THREE.Vector4(), sound) {
   const rand = makeRand(772);
-  const map = canvasTexture(512, 256, (g) => {
-    for (let i = 0; i < 5000; i++) {
-      const f = rand(),
-        k = rand() > 0.5 ? -1 : 1;
-      const y = 128 + k * (9 + f * 92 + rand() * (12 + f * 20));
-      g.fillStyle = 'rgba(238,255,255,' + (0.09 + 0.57 * (1 - f)) + ')';
-      g.fillRect(512 * (1 - f), y, 1 + rand() * 10, 1 + rand() * 2);
+  // Two feathered arms spread from the bow around a band of churned water.
+  // f runs from the hull (0) to the end of the wake (1).
+  const map = canvasTexture(1024, 512, (g) => {
+    const dab = (x, y, r, alpha, stretch = 1) => {
+      const soft = g.createRadialGradient(0, 0, 0, 0, 0, r);
+      soft.addColorStop(0, `rgba(236,253,253,${alpha})`);
+      soft.addColorStop(1, 'rgba(236,253,253,0)');
+      g.setTransform(stretch, 0, 0, 1, x, y);
+      g.fillStyle = soft;
+      g.fillRect(-r, -r, 2 * r, 2 * r);
+    };
+    const arm = (f, k) => 256 + k * (17 + f * 186 + 7 * Math.sin(f * 21 + k));
+    const fade = (f) => Math.max(0, 1 - f) ** 1.35 * smooth(0, 0.05, f);
+    for (let i = 0; i < 900; i++) {
+      const f = rand(), k = i % 2 ? 1 : -1;
+      dab(1024 * (1 - f), arm(f, k) - k * rand() * (10 + 34 * f), 9 + 24 * f * rand(), 0.13 * fade(f), 2);
+      const c = rand() * 0.8;
+      dab(1024 * (1 - c), 256 + (rand() - 0.5) * (34 + 62 * c), 8 + 15 * rand(), 0.1 * (1 - c / 0.8), 2.2);
+    }
+    // Flecks of foam gather along the crest and trail off inside it.
+    for (let i = 0; i < 9000; i++) {
+      const f = rand() ** 1.2, k = i % 2 ? 1 : -1, inside = rand() ** 2.4;
+      const clump = 0.5 + 0.5 * Math.sin(f * 74 + 3 * Math.sin(f * 23) + k);
+      dab(1024 * (1 - f), arm(f, k) - k * inside * (16 + 62 * f) + (rand() - 0.5) * 7, 1.6 + 3.4 * rand(), (0.25 + 0.6 * clump) * fade(f) * (1 - 0.7 * inside), 1.7);
+      if (i % 3 === 0) {
+        const c = rand() * 0.62;
+        dab(1024 * (1 - c), 256 + (rand() - 0.5) * (30 + 70 * c), 1.4 + 3 * rand(), 0.5 * (1 - c / 0.62), 1.8);
+      }
     }
   });
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });

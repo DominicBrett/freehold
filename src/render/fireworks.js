@@ -211,7 +211,7 @@ const fragmentShader = /* glsl */ `
     if (shape.z > 2.5) {
       float r = length(shape.xy);
       if (r > 1.) discard;
-      body = shape.z < 3.5 ? pow(1. - r, 2.6) + .34 * pow(1. - r, 9.) : pow(1. - r * r, 2.);
+      body = shape.z < 3.5 ? pow(1. - r, 2.6) + .34 * pow(1. - r, 9.) : pow(1. - r * r, 3.4);
     } else {
       float r = length(vec2(shape.y, shape.x));
       body = exp(-r * r * 3.6) * (1. - smoothstep(.82, 1.02, r));
