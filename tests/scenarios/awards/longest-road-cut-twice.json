@@ -1,0 +1,21 @@
+{
+  "name": "Grand Road: settling on two corners of a finished road is legal and leaves only its longest unbroken stretch",
+  "game": { "players": 3, "seed": 1 },
+  "setup": {
+    "pieces": {
+      "0": { "cities": [12, 38], "roads": [[10, 11], [11, 12], [12, 20], [20, 21], [38, 42], [38, 39], [39, 49], [49, 48], [48, 47]] },
+      "1": { "settlements": [27], "cities": [15], "roads": [[2, 14], [14, 15], [15, 16], [16, 28], [28, 27], [27, 26], [26, 40]] },
+      "2": { "settlements": [41], "cities": [19], "roads": [[19, 18], [18, 21], [21, 31], [31, 32], [32, 41], [41, 42], [42, 47], [47, 51], [51, 50]] }
+    },
+    "hands": { "0": { "timber": 2, "clay": 2, "wool": 2, "grain": 2 } },
+    "play": { "current": 0, "sub": "main", "turn": 40 }
+  },
+  "steps": [
+    { "expect": { "roadLengths": [5, 7, 9], "longestRoad": 2, "vp": [4, 3, 5] } },
+    { "legal": { "includes": [{ "type": "placeSettlement", "vertex": 21 }, { "type": "placeSettlement", "vertex": 47 }], "excludes": [{ "type": "placeSettlement", "vertex": 42 }, { "type": "placeSettlement", "vertex": 31 }] }, "note": "both corners are empty, clear of other buildings and reached by p0's own road" },
+    { "act": { "type": "placeSettlement", "vertex": 21 } },
+    { "expect": { "roadLengths": [5, 7, 7], "longestRoad": 2, "vp": [5, 3, 5] }, "note": "9 becomes 2 + 7. The holder keeps the award on a tie" },
+    { "act": { "type": "placeSettlement", "vertex": 47 } },
+    { "expect": { "roadLengths": [5, 7, 5], "longestRoad": 1, "vp": [6, 5, 3], "players.2.piecesLeft": { "settlement": 4, "city": 3, "road": 6 } }, "note": "2 + 5 + 2. All nine roads stay on the board" }
+  ]
+}

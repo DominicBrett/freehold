@@ -17,7 +17,7 @@ const INTERLUDES = [
 ];
 
 // Christmas has a soundtrack of its own: carols for full band or orchestra
-// between newer seasonal pieces.
+// between newer seasonal pieces. Instrumental only, with no sung lyrics.
 const band = (name, file) => ({ name: `U.S. Air Force ${name}`, licence: 'Public domain', url: `https://commons.wikimedia.org/wiki/File:${file}.mp3` });
 const BUCKLEY = { name: 'Scott Buckley', licence: 'CC BY 4.0', url: 'https://www.scottbuckley.com.au/library/' };
 const MACLEOD = { name: 'Kevin MacLeod', licence: 'CC BY 4.0', url: 'https://incompetech.com/music/royalty-free/' };
@@ -29,16 +29,13 @@ const CAROLS = [
   ['sounds-of-the-season', 'A Christmas Overture', band('Reserve Band',
     'A_Christmas_Overture_-_Concert_Band_-_United_States_Air_Force_Reserve_Band')],
   ['dance-of-the-sugar-plum-fairies', 'Dance of the Sugar Plum Fairies', MACLEOD],
-  ['fum-fum-fum', 'Fum, Fum, Fum', band('Heritage of America Band',
-    'Three_European_Carols_-_I._Fum,_Fum,_Fum_-_Concert_Band_-_United_States_Air_Force_Heritage_of_America_Band')],
+  ['o-come-all-ye-faithful', 'O Come All Ye Faithful'],
 ];
 const FIRESIDE = [
   ['first-snow', 'First Snow'],
-  ['o-holy-night', 'O Holy Night', band('Band of the Golden West',
-    'Cantique_de_No%C3%ABl_(O_Holy_Night)_-_Concert_Band_-_United_States_Air_Force_Band_of_the_Golden_West')],
+  ['jul', 'Jul'],
   ['frankincense-and-myrrh', 'Frankincense and Myrrh'],
-  ['gesu-bambino', 'Gesù Bambino', band('Band of Mid-America',
-    'Gesu_Bambino_-_Concert_Band_-_United_States_Air_Force_Band_of_Mid-America')],
+  ['snowfall', 'Snowfall'],
   ['winter-waltz', 'Winter Waltz'],
   ['soar', 'Soar'],
 ];

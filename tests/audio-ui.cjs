@@ -90,7 +90,7 @@ app.whenReady().then(async () => {
       carols.add(music.file);
       if (i < 11) next.click();
     }
-    check(carols.has('o-holy-night') && carols.has('winter-waltz') && !music.failures, 'Christmas programme incomplete');
+    check(carols.has('o-come-all-ye-faithful') && carols.has('winter-waltz') && !music.failures, 'Christmas programme incomplete');
     q('[data-christmas]').click();
     check(!list().includes('christmas-overture') && list().includes('into-the-wilds'), 'Usual soundtrack did not return');
     // The film on the title screen has music of its own.

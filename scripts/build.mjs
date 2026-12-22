@@ -1,6 +1,6 @@
 // Bundles the renderer into dist/ with esbuild.
 import { build } from 'esbuild';
-import { mkdirSync, copyFileSync, cpSync } from 'fs';
+import { mkdirSync, copyFileSync, cpSync, rmSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -21,5 +21,7 @@ await build({
 for (const f of ['index.html', 'styles.css']) copyFileSync(join(root, 'src/renderer', f), join(dist, f));
 cpSync(join(root, 'src/renderer/art'), join(dist, 'art'), { recursive: true });
 cpSync(join(root, 'src/renderer/video'), join(dist, 'video'), { recursive: true });
+// Start clean so that a track removed from the game doesn't ship in the installer.
+rmSync(join(dist, 'audio'), { recursive: true, force: true });
 cpSync(join(root, 'src/audio/assets'), join(dist, 'audio'), { recursive: true });
 console.log('Renderer built to dist/');
